@@ -1,0 +1,11 @@
+--- upstream/vendor/nextcloud/playwright.yml
++++ workflow-templates/playwright.yml
+@@ -38,7 +38,7 @@
+ permissions:
+   contents: read
+ concurrency:
+-  group: playwright-${{ github.head_ref || github.run_id }}
++  group: playwright-${{ github.event.pull_request.number || github.run_id }}
+   cancel-in-progress: true
+ 
+ jobs:

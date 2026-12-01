@@ -144,7 +144,9 @@
     {
       "name": "nextcloud-playwright",
       "source": "upstream/vendor/nextcloud/playwright.yml",
-      "patches": [],
+      "patches": [
+        "patches/nextcloud/playwright.yml.patch"
+      ],
       "destination": "workflow-templates/playwright.yml"
     },
     {
