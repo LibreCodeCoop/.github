@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import hashlib
+import json
+import subprocess
 import importlib.util
 import os
 import tempfile
@@ -358,6 +360,47 @@ class SyncWorkflowsActionTest(unittest.TestCase):
                         self.assertEqual(report["diverged"], ["lint.yml"])
                         self.assertEqual(local.read_bytes(), before)
                         self.assertEqual(lock.read_bytes(), locked)
+
+    def test_cli_partial_update_preserves_divergent_workflow_and_lock(self) -> None:
+        temporary, source, target = self.fixture()
+        with temporary:
+            workflows = target / ".github/workflows"
+            lock = target / ".github/actions-lock.txt"
+            names = ("a-safe.yml", "z-diverged.yml")
+            for name in names:
+                (source / name).write_text("name: Original\n")
+                (workflows / name).write_text("name: Original\n")
+            sync_module.sync(source, target, lock, include=frozenset(names))
+            original = sync_module.parse_lock_records(lock)
+            (workflows / names[1]).write_text("name: Local edit\n")
+            for name in names:
+                (source / name).write_text("name: Updated\n")
+            output = Path(temporary.name) / "output"
+            env = dict(
+                os.environ,
+                GITHUB_OUTPUT=str(output),
+                GITHUB_STEP_SUMMARY=str(Path(temporary.name) / "summary"),
+                RUNNER_TEMP=temporary.name,
+            )
+            result = subprocess.run(
+                ["python3", str(MODULE_PATH), "--source", str(source),
+                 "--target", str(target)],
+                env=env, capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(result.returncode, 1, result.stderr)
+            report = json.loads(result.stdout)
+            self.assertTrue(report["blocked"])
+            self.assertTrue(report["changed"])
+            self.assertEqual(report["updated"], [names[0]])
+            self.assertEqual(report["diverged"], [names[1]])
+            self.assertEqual((workflows / names[0]).read_text(), "name: Updated\n")
+            self.assertEqual((workflows / names[1]).read_text(), "name: Local edit\n")
+            records = sync_module.parse_lock_records(lock)
+            self.assertEqual(records[names[1]], original[names[1]])
+            self.assertEqual(records[names[0]].digest, sync_module.sha256(source / names[0]))
+            lines = output.read_text().splitlines()
+            self.assertIn("blocked=true", lines)
+            self.assertEqual(lines[-1], "changed=true")
 
     def test_updates_verified_patched_workflow(self) -> None:
         temporary, source, target = self.fixture()

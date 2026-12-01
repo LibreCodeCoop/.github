@@ -445,7 +445,6 @@ def main() -> int:
             with Path(step_summary).open("a", encoding="utf-8") as handle:
                 handle.write(summary)
 
-        write_output("changed", str(report["changed"]).lower())
         write_output("patch_failed", str(report["patch_failed"]).lower())
         write_output("blocked", str(report["blocked"]).lower())
         write_output("updated", json.dumps(report["updated"], separators=(",", ":")))
@@ -454,6 +453,8 @@ def main() -> int:
         write_output("summary_file", str(summary_path))
 
         print(json.dumps(report, indent=2, sort_keys=True))
+        # Publish the completion marker only after the full result is available.
+        write_output("changed", str(report["changed"]).lower())
         return 1 if report["blocked"] else 0
     except (OSError, ValueError) as error:
         parser.error(str(error))

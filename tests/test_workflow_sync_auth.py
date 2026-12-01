@@ -79,6 +79,25 @@ class WorkflowSyncAuthTest(unittest.TestCase):
                     name + ": " + result.stdout + result.stderr,
                 )
 
+    def test_completed_partial_sync_can_publish_only_a_draft(self) -> None:
+        signer = self.step("Resolve verified bot identity for synchronized workflows")
+        publisher = self.step("Create Pull Request")
+        self.assertIn(
+            "if: $" + "{{ !cancelled() && steps.sync.outputs.changed == 'true'"
+            " && (steps.sync.outcome == 'success' || steps.sync.outputs.blocked == 'true') }}",
+            signer,
+        )
+        self.assertIn(
+            "if: $" + "{{ !cancelled() && steps.sync-signer.outcome == 'success' }}",
+            publisher,
+        )
+        self.assertIn(
+            "draft: $" + "{{ steps.sync.outputs.blocked == 'true' && 'always-true' || 'false' }}",
+            publisher,
+        )
+        self.assertIn("sign-commits: true", publisher)
+        self.assertNotIn("continue-on-error:", self.step("Synchronize workflow templates"))
+
     def test_action_expressions_are_well_formed(self) -> None:
         self.assertNotIn(chr(92) + "$" + "{", self.content)
         for line in self.content.splitlines():

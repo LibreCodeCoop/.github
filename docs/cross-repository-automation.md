@@ -43,6 +43,12 @@ reconcile the local workflow and its patch in a reviewed PR; the updater
 does not overwrite the file or advance its lock. If the installed file already
 matches the new catalog plus its patch, only the lock needs updating.
 
+If some managed workflows diverge or their patches fail, the synchronization
+job still fails. Completed, verified changes to other workflows can be
+published in a draft PR, with the failed workflows and their lock entries left
+untouched. An incomplete synchronization or cancellation cannot publish an
+update. Review and resolve the reported divergence before making the PR ready.
+
 ## Authentication
 
 The workflow uses organization-neutral settings; each consumer can select its

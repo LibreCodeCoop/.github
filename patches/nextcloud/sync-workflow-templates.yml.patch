@@ -244,7 +244,7 @@
 -          echo "DRAFT_ONLY=${draft_only}" >> $GITHUB_ENV
 -
 +      - name: Resolve verified bot identity for synchronized workflows
-+        if: ${{ steps.sync.outputs.changed == 'true' }}
++        if: ${{ !cancelled() && steps.sync.outputs.changed == 'true' && (steps.sync.outcome == 'success' || steps.sync.outputs.blocked == 'true') }}
 +        id: sync-signer
 +        shell: bash
 +        env:
@@ -275,7 +275,7 @@
 +          echo "email=$email" >> "$GITHUB_OUTPUT"
 +
        - name: Create Pull Request
-+        if: ${{ steps.sync.outputs.changed == 'true' }}
++        if: ${{ !cancelled() && steps.sync-signer.outcome == 'success' }}
 -        if: steps.freeze.outputs.active != 'true'
          uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
          with:
@@ -291,7 +291,7 @@
 +          sign-commits: true
            branch: 'automated/noid/${{ matrix.branches }}-update-workflows'
            title: '[${{ matrix.branches }}] ci(actions): Update workflow templates from organization template repository'
-+          draft: ${{ steps.sync.outputs.patch_failed == 'true' }}
++          draft: ${{ steps.sync.outputs.blocked == 'true' && 'always-true' || 'false' }}
 -          draft: ${{ env.DRAFT_ONLY == 1 }}
            add-paths: .github/workflows/*.yml,.github/actions-lock.txt
            body: |
