@@ -24,6 +24,11 @@ local workflows not registered in the lock are never implicitly adopted. An
 explicit selection must reference existing catalog filenames; missing filenames
 cause an error. Do not keep a second enrollment list in the periodic workflow.
 
+Before migrating existing consumers, reconcile their intended managed workflows
+with the lock. Installed catalog workflows that are not enrolled are listed in
+the job summary, even when no update PR is opened. A successful run does not
+mean all installed workflows are managed.
+
 If an enrolled template is absent from the catalog, periodic synchronization
 reports the missing template and retains its lock entry and local workflow.
 Updates resume automatically if the template returns. To stop managing a
@@ -31,6 +36,12 @@ workflow, explicitly remove its entry from the consumer's lock in a reviewed
 pull request.
 
 The updater manages workflows explicitly registered in the consumer repository. It records catalog state in `.github/actions-lock.txt`, reapplies an optional `<workflow>.patch`, and refuses to overwrite unexplained local divergence.
+Before replacing a workflow with a changed catalog version, the updater checks
+that the installed file still matches the locked source (reversing and
+reapplying the local patch when necessary). If it cannot verify that match,
+reconcile the local workflow and its patch in a reviewed PR; the updater
+does not overwrite the file or advance its lock. If the installed file already
+matches the new catalog plus its patch, only the lock needs updating.
 
 ## Authentication
 

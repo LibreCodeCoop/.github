@@ -140,6 +140,7 @@ class SyncWorkflowsActionTest(unittest.TestCase):
             self.assertFalse(report["blocked"])
             self.assertFalse(report["changed"])
             self.assertEqual(report["skipped"], ["lint.yml"])
+            self.assertIn("lint.yml: installed but not enrolled", sync_module.render_summary(report))
             self.assertFalse(lock.exists())
 
     def test_adopts_matching_existing_workflow(self) -> None:
@@ -218,6 +219,7 @@ class SyncWorkflowsActionTest(unittest.TestCase):
 
             self.assertFalse(report["changed"])
             self.assertEqual(report["skipped"], ["unused.yml"])
+            self.assertNotIn("unused.yml: installed but not enrolled", sync_module.render_summary(report))
 
     def test_reports_unchanged_when_lock_matches_catalog(self) -> None:
         temporary, source, target = self.fixture()
@@ -316,6 +318,96 @@ class SyncWorkflowsActionTest(unittest.TestCase):
             self.assertEqual(target_file.read_text(encoding="utf-8"), "name: Old\n")
             lock = sync_module.parse_lock_records(target / ".github/actions-lock.txt")
             self.assertEqual(lock["sync.yml"].digest, old_hash)
+
+    def test_refuses_local_changes_when_managed_template_changes(self) -> None:
+        for patched in (False, True):
+            for catalog_gap in (False, True):
+                with self.subTest(patched=patched, catalog_gap=catalog_gap):
+                    temporary, source, target = self.fixture()
+                    with temporary:
+                        template = source / "lint.yml"
+                        template.write_text("name: Old\njobs:\n  lint: old\n")
+                        local = target / ".github/workflows/lint.yml"
+                        local.write_bytes(template.read_bytes())
+                        if patched:
+                            Path(f"{local}.patch").write_text(
+                                "--- a/.github/workflows/lint.yml\n"
+                                "+++ b/.github/workflows/lint.yml\n"
+                                "@@ -2,2 +2,3 @@\n"
+                                " jobs:\n"
+                                "   lint: old\n"
+                                "+  local: yes\n"
+                            )
+                            local.write_text(local.read_text() + "  local: yes\n")
+                        lock = target / ".github/actions-lock.txt"
+                        adoption = sync_module.sync(
+                            source, target, lock, include=frozenset({template.name}),
+                        )
+                        self.assertFalse(adoption["blocked"])
+                        if catalog_gap:
+                            template.unlink()
+                            sync_module.sync(source, target, lock)
+                        local.write_text(local.read_text().replace("name: Old", "name: Local edit"))
+                        before, locked = local.read_bytes(), lock.read_bytes()
+                        template.write_text("name: New\njobs:\n  lint: old\n")
+
+                        report = sync_module.sync(source, target, lock)
+
+                        self.assertTrue(report["blocked"])
+                        self.assertFalse(report["changed"])
+                        self.assertEqual(report["diverged"], ["lint.yml"])
+                        self.assertEqual(local.read_bytes(), before)
+                        self.assertEqual(lock.read_bytes(), locked)
+
+    def test_updates_verified_patched_workflow(self) -> None:
+        temporary, source, target = self.fixture()
+        with temporary:
+            template = source / "lint.yml"
+            template.write_text("name: Old\njobs:\n  lint: old\n")
+            local = target / ".github/workflows/lint.yml"
+            local.write_text(template.read_text() + "  local: yes\n")
+            Path(f"{local}.patch").write_text(
+                "--- a/.github/workflows/lint.yml\n"
+                "+++ b/.github/workflows/lint.yml\n"
+                "@@ -2,2 +2,3 @@\n"
+                " jobs:\n"
+                "   lint: old\n"
+                "+  local: yes\n"
+            )
+            lock = target / ".github/actions-lock.txt"
+            sync_module.sync(source, target, lock, include=frozenset({template.name}))
+            template.unlink()
+            sync_module.sync(source, target, lock)
+            template.write_text("name: New\njobs:\n  lint: old\n")
+
+            report = sync_module.sync(source, target, lock)
+
+            self.assertFalse(report["blocked"])
+            self.assertEqual(report["updated"], ["lint.yml"])
+            self.assertEqual(local.read_text(), "name: New\njobs:\n  lint: old\n  local: yes\n")
+            self.assertEqual(sync_module.parse_lock(lock)[template.name], sync_module.sha256(template))
+            self.assertFalse(sync_module.sync(source, target, lock)["changed"])
+
+    def test_records_provenance_when_workflow_already_matches_new_template(self) -> None:
+        temporary, source, target = self.fixture()
+        with temporary:
+            template = source / "lint.yml"
+            template.write_text("name: Old\n")
+            local = target / ".github/workflows/lint.yml"
+            local.write_bytes(template.read_bytes())
+            lock = target / ".github/actions-lock.txt"
+            sync_module.sync(source, target, lock, include=frozenset({template.name}))
+            template.write_text("name: New\n")
+            local.write_bytes(template.read_bytes())
+            before = local.stat().st_mtime_ns
+
+            report = sync_module.sync(source, target, lock)
+
+            self.assertFalse(report["blocked"])
+            self.assertEqual(report["updated"], [])
+            self.assertEqual(report["provenance_updated"], ["lint.yml"])
+            self.assertEqual(local.stat().st_mtime_ns, before)
+            self.assertEqual(sync_module.parse_lock(lock)[template.name], sync_module.sha256(template))
 
     def test_retains_enrollment_while_catalog_template_is_missing(self) -> None:
         temporary, source, target = self.fixture()
