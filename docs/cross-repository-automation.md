@@ -24,6 +24,12 @@ local workflows not registered in the lock are never implicitly adopted. An
 explicit selection must reference existing catalog filenames; missing filenames
 cause an error. Do not keep a second enrollment list in the periodic workflow.
 
+If an enrolled template is absent from the catalog, periodic synchronization
+reports the missing template and retains its lock entry and local workflow.
+Updates resume automatically if the template returns. To stop managing a
+workflow, explicitly remove its entry from the consumer's lock in a reviewed
+pull request.
+
 The updater manages workflows explicitly registered in the consumer repository. It records catalog state in `.github/actions-lock.txt`, reapplies an optional `<workflow>.patch`, and refuses to overwrite unexplained local divergence.
 
 ## Authentication

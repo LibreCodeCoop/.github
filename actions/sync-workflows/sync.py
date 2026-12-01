@@ -255,9 +255,11 @@ def sync(
         }
         scoped_entries &= include
 
-    stale_entries = sorted(scoped_entries - set(source_by_name))
-    for name in stale_entries:
-        del entries[name]
+    missing_from_catalog = sorted(scoped_entries - set(source_by_name))
+    for name in missing_from_catalog:
+        details.append(
+            f"- {name}: missing from catalog; retaining enrollment and local workflow"
+        )
 
     for name in sorted(scoped_entries):
         if name in source_by_name:
@@ -353,9 +355,7 @@ def sync(
         if patch_message:
             details.append(f"- {name}: {patch_message}")
 
-    lock_changed = bool(
-        updated or adopted or stale_entries or provenance_updated
-    )
+    lock_changed = bool(updated or adopted or provenance_updated)
     if lock_changed:
         write_lock(lock_path, entries)
 
@@ -371,7 +371,7 @@ def sync(
         "diverged": diverged,
         "provenance_updated": provenance_updated,
         "details": details,
-        "removed_from_lock": stale_entries,
+        "missing_from_catalog": missing_from_catalog,
     }
 
 
@@ -384,6 +384,7 @@ def render_summary(report: dict[str, object]) -> str:
         f"- Provenance updated: {len(report['provenance_updated'])}",
         f"- Unchanged: {len(report['unchanged'])}",
         f"- Skipped: {len(report['skipped'])}",
+        f"- Missing from catalog (enrollment retained): {len(report['missing_from_catalog'])}",
         f"- Failed: {len(report['failed'])}",
     ]
 
@@ -439,6 +440,10 @@ def main() -> int:
         summary_path = summary_root / "workflow-sync-summary.md"
         summary_path.parent.mkdir(parents=True, exist_ok=True)
         summary_path.write_text(summary, encoding="utf-8")
+        step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
+        if step_summary:
+            with Path(step_summary).open("a", encoding="utf-8") as handle:
+                handle.write(summary)
 
         write_output("changed", str(report["changed"]).lower())
         write_output("patch_failed", str(report["patch_failed"]).lower())
