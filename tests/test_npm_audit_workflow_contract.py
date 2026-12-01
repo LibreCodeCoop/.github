@@ -7,7 +7,7 @@ import re
 import unittest
 from pathlib import Path
 
-from scripts.render_upstream import load_templates, render
+from scripts.render_upstream import check, load_templates, render
 
 
 class NpmAuditWorkflowContractTest(unittest.TestCase):
@@ -30,14 +30,16 @@ class NpmAuditWorkflowContractTest(unittest.TestCase):
             source["sha256"],
         )
 
-    def test_render_applies_downstream_security_patch_exactly(self) -> None:
+    def test_render_applies_downstream_security_patch_preserving_action_pins(self) -> None:
         templates = load_templates(self.root / "upstream/templates.json")
         [template] = [t for t in templates if t.name == "nextcloud-npm-audit-fix"]
         self.assertEqual(
             template.patches,
             (Path("patches/nextcloud/npm-audit-fix.yml.patch"),),
         )
-        self.assertEqual(render(template, self.root), self.rendered_path.read_bytes())
+        # Dependabot updates destination action pins independently of upstream patches.
+        # Use the same drift policy as the renderer check.
+        check([template], self.root)
         self.assertEqual(render(template, self.root), render(template, self.root))
 
         upstream = self.upstream_path.read_text(encoding="utf-8")
