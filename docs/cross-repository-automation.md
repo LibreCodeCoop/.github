@@ -16,13 +16,15 @@ LibreCodeCoop/.github catalog
     -> reviewable consumer pull request
 ```
 
-For gradual adoption, consumers can pass `include: npm-audit-fix.yml` to the
+For explicit adoption, consumers pass `include: npm-audit-fix.yml` to the
 `sync-workflows` action to enroll just that template while leaving other local
-workflows and existing lock entries untouched. An empty `include` retains the
-standard behavior of reconciling all installed catalog workflows. The selection
-must reference existing catalog filenames; missing filenames cause an error.
+workflows and existing lock entries untouched. An empty `include` updates only
+workflows already registered in `.github/actions-lock.txt` in the target branch;
+local workflows not registered in the lock are never implicitly adopted. An
+explicit selection must reference existing catalog filenames; missing filenames
+cause an error. Do not keep a second enrollment list in the periodic workflow.
 
-The updater manages workflows already installed in the consumer repository. It records catalog state in `.github/actions-lock.txt`, reapplies an optional `<workflow>.patch`, and refuses to overwrite unexplained local divergence.
+The updater manages workflows explicitly registered in the consumer repository. It records catalog state in `.github/actions-lock.txt`, reapplies an optional `<workflow>.patch`, and refuses to overwrite unexplained local divergence.
 
 ## Authentication
 
@@ -47,11 +49,15 @@ The `github-token` mode is explicit because events emitted using
 1. Install the desired templates from the organization catalog.
 2. Install `sync-workflow-templates.yml`.
 3. Configure one authentication mode.
-4. Run **Update workflows** manually once.
-5. Review and merge the generated update PR.
-6. Confirm a subsequent run is a no-op.
+4. Explicitly adopt the installed templates, including the updater itself. In a
+   local consumer checkout, run the catalog's `actions/sync-workflows/sync.py`
+   with `--source <catalog>/workflow-templates --target . --catalog-commit <catalog-sha>`
+   and `--include <comma-separated-filenames>`. The files must match the
+   catalog plus their local patches; the resulting lock is the enrollment record.
+5. Review and commit the installed workflows, patches and lock through a PR.
+6. Run **Update workflows** and confirm a subsequent run is a no-op.
 
-After installation, the updater runs weekly and can also be dispatched manually. It updates the installed workflows, including itself, through normal reviewable pull requests.
+After installation, the updater runs weekly and can also be dispatched manually. It updates the registered workflows, including itself when registered, through normal reviewable pull requests.
 
 Consumer-specific changes belong in `.github/workflows/<workflow>.patch`. Do not edit a managed workflow directly when the difference should survive synchronization.
 

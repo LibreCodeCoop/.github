@@ -104,6 +104,44 @@ class SyncWorkflowsActionTest(unittest.TestCase):
                         sync_module.sync(source, target, lock, include=included)
             self.assertFalse(lock.exists())
 
+    def test_periodic_sync_only_updates_adopted_workflows(self) -> None:
+        temporary, source, target = self.fixture()
+        with temporary:
+            workflows = target / ".github/workflows"
+            (source / "lint.yml").write_text("name: New lint\n")
+            (source / "playwright.yml").write_text("name: New Playwright\n")
+            (source / "matching.yml").write_text("name: Matching\n")
+            lint = workflows / "lint.yml"
+            lint.write_text("name: Old lint\n")
+            legacy = workflows / "playwright.yml"
+            legacy.write_text("name: Legacy Playwright\n")
+            (workflows / "matching.yml").write_text("name: Matching\n")
+            lock = target / ".github/actions-lock.txt"
+            sync_module.write_lock(lock, {"lint.yml": sync_module.md5(lint)})
+
+            report = sync_module.sync(source, target, lock)
+
+            self.assertFalse(report["blocked"])
+            self.assertEqual(report["updated"], ["lint.yml"])
+            self.assertEqual(report["adopted"], [])
+            self.assertEqual(set(report["skipped"]), {"playwright.yml", "matching.yml"})
+            self.assertEqual(legacy.read_text(), "name: Legacy Playwright\n")
+            self.assertEqual(set(sync_module.parse_lock(lock)), {"lint.yml"})
+            self.assertFalse(sync_module.sync(source, target, lock)["changed"])
+
+    def test_periodic_sync_without_lock_does_not_enroll(self) -> None:
+        temporary, source, target = self.fixture()
+        with temporary:
+            (source / "lint.yml").write_text("name: Matching\n")
+            workflow = target / ".github/workflows/lint.yml"
+            workflow.write_text("name: Matching\n")
+            lock = target / ".github/actions-lock.txt"
+            report = sync_module.sync(source, target, lock)
+            self.assertFalse(report["blocked"])
+            self.assertFalse(report["changed"])
+            self.assertEqual(report["skipped"], ["lint.yml"])
+            self.assertFalse(lock.exists())
+
     def test_adopts_matching_existing_workflow(self) -> None:
         temporary, source, target = self.fixture()
         with temporary:
@@ -117,6 +155,7 @@ class SyncWorkflowsActionTest(unittest.TestCase):
                 target,
                 target / ".github/actions-lock.txt",
                 catalog_commit="b" * 40,
+                include=frozenset({"lint.yml"}),
             )
 
             self.assertTrue(report["changed"])
@@ -134,7 +173,8 @@ class SyncWorkflowsActionTest(unittest.TestCase):
             target_file.write_text("name: Local\n", encoding="utf-8")
 
             report = sync_module.sync(
-                source, target, target / ".github/actions-lock.txt"
+                source, target, target / ".github/actions-lock.txt",
+                include=frozenset({"lint.yml"}),
             )
 
             self.assertFalse(report["changed"])
@@ -227,7 +267,8 @@ class SyncWorkflowsActionTest(unittest.TestCase):
             )
 
             report = sync_module.sync(
-                source, target, target / ".github/actions-lock.txt"
+                source, target, target / ".github/actions-lock.txt",
+                include=frozenset({"sync.yml"}),
             )
 
             self.assertFalse(report["patch_failed"])
@@ -328,6 +369,7 @@ class SyncWorkflowsActionTest(unittest.TestCase):
                 target,
                 target / ".github/actions-lock.txt",
                 catalog_commit="b" * 40,
+                include=frozenset({"lint.yml"}),
             )
 
             self.assertTrue(report["changed"])

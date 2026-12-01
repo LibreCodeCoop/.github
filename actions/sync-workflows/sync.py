@@ -270,6 +270,9 @@ def sync(
                 )
 
     for name, source_file in source_by_name.items():
+        if include is None and name not in entries:
+            skipped.append(name)
+            continue
         target_file = target / ".github/workflows" / name
 
         if not target_file.is_file():
@@ -411,7 +414,7 @@ def main() -> int:
     parser.add_argument("--target", required=True, type=Path)
     parser.add_argument("--lock-file", default=".github/actions-lock.txt")
     parser.add_argument("--catalog-commit", default="")
-    parser.add_argument("--include", default="", help="Comma-separated workflow filenames")
+    parser.add_argument("--include", default="", help="Explicit catalog filenames to adopt or update; defaults to the lock file")
     args = parser.parse_args()
 
     try:
