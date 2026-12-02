@@ -110,6 +110,9 @@ class WorkflowSyncAuthTest(unittest.TestCase):
         self.assertNotIn("steps.sync.outputs.changed", step)
         self.assertIn("GH_TOKEN: $" + "{{ steps.auth-token.outputs.token }}", step)
         self.assertIn("BASE_BRANCH: $" + "{{ matrix.branches }}", step)
+        self.assertIn("gh api --method GET --paginate", step)
+        self.assertIn('head="${GITHUB_REPOSITORY_OWNER}:${BRANCH}"', step)
+        self.assertIn(".head.repo.full_name == .base.repo.full_name", step)
         script = textwrap.dedent(step.split("        run: |\n", 1)[1])
         cases = (
             ("no PR", "", False, 0),
@@ -122,8 +125,11 @@ class WorkflowSyncAuthTest(unittest.TestCase):
             fake = Path(tmp) / "gh"
             fake.write_text(
                 '#!/bin/bash\nset -eu\n'
-                'if [[ "$1 $2" == "pr list" ]]; then\n'
-                '  [[ "$*" == *"--repo synthetic/example --head automated/noid/main-update-workflows --base main --state open"* ]] || exit 90\n'
+                'if [[ "$1 $2" == "api --method" ]]; then\n'
+                '  [[ "$*" == *"GET --paginate repos/synthetic/example/pulls"* ]] || exit 90\n'
+                '  [[ "$*" == *"head=synthetic:automated/noid/main-update-workflows"* ]] || exit 90\n'
+                '  [[ "$*" == *"base=main"* && "$*" == *"per_page=100"* ]] || exit 90\n'
+                '  [[ "$*" == *".head.repo.full_name == .base.repo.full_name"* ]] || exit 90\n'
                 '  printf "%s" "$FAKE_LIST"\n'
                 'elif [[ "$1 $2" == "pr ready" ]]; then\n'
                 '  [[ "$*" == "pr ready 42 --repo synthetic/example --undo" ]] || exit 91\n'
@@ -138,6 +144,7 @@ class WorkflowSyncAuthTest(unittest.TestCase):
                     env = {
                         "PATH": tmp + ":/usr/bin:/bin",
                         "GITHUB_REPOSITORY": "synthetic/example",
+                        "GITHUB_REPOSITORY_OWNER": "synthetic",
                         "BASE_BRANCH": "main",
                         "BRANCH": "automated/noid/main-update-workflows",
                         "FAKE_LIST": listing,

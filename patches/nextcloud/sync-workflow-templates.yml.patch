@@ -314,7 +314,7 @@
 +          set -euo pipefail
 +          # An existing ready PR must be blocked even when no changes remain
 +          # to publish or the commit signer did not run.
-+          prs="$(gh pr list --repo "${GITHUB_REPOSITORY}" --head "${BRANCH}" --base "${BASE_BRANCH}" --state open --json number,isDraft,isCrossRepository --jq '.[] | select(.isCrossRepository == false) | "\(.number):\(.isDraft)"')"
++          prs="$(gh api --method GET --paginate "repos/${GITHUB_REPOSITORY}/pulls" -f state=open -f head="${GITHUB_REPOSITORY_OWNER}:${BRANCH}" -f base="${BASE_BRANCH}" -f per_page=100 --jq '.[] | select(.head.repo.full_name == .base.repo.full_name) | "\(.number):\(.draft)"')"
 +          [[ -n "${prs}" ]] || exit 0
 +          if [[ ! "${prs}" =~ ^([0-9]+):(true|false)$ ]]; then
 +            echo "::error::Unexpected synchronization pull request inventory"
