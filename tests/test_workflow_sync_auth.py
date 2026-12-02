@@ -6,6 +6,8 @@
 import os
 import re
 import subprocess
+import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -97,6 +99,56 @@ class WorkflowSyncAuthTest(unittest.TestCase):
         )
         self.assertIn("sign-commits: true", publisher)
         self.assertNotIn("continue-on-error:", self.step("Synchronize workflow templates"))
+
+    def test_blocked_sync_reconciles_draft_without_signer(self) -> None:
+        step = self.step("Reconcile blocked synchronization PR draft status")
+        self.assertIn(
+            "if: $" + "{{ !cancelled() && steps.auth-token.outcome == 'success'"
+            " && steps.sync.outputs.blocked == 'true' }}", step,
+        )
+        self.assertNotIn("steps.sync-signer", step)
+        self.assertNotIn("steps.sync.outputs.changed", step)
+        self.assertIn("GH_TOKEN: $" + "{{ steps.auth-token.outputs.token }}", step)
+        self.assertIn("BASE_BRANCH: $" + "{{ matrix.branches }}", step)
+        script = textwrap.dedent(step.split("        run: |\n", 1)[1])
+        cases = (
+            ("no PR", "", False, 0),
+            ("already draft", "42:true", False, 0),
+            ("ready PR", "42:false", True, 0),
+            ("conversion fails", "42:false", True, 1),
+            ("ambiguous PRs", "42:false\n43:false", False, 1),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "gh"
+            fake.write_text(
+                '#!/bin/bash\nset -eu\n'
+                'if [[ "$1 $2" == "pr list" ]]; then\n'
+                '  [[ "$*" == *"--repo synthetic/example --head automated/noid/main-update-workflows --base main --state open"* ]] || exit 90\n'
+                '  printf "%s" "$FAKE_LIST"\n'
+                'elif [[ "$1 $2" == "pr ready" ]]; then\n'
+                '  [[ "$*" == "pr ready 42 --repo synthetic/example --undo" ]] || exit 91\n'
+                '  printf "converted"\n'
+                '  exit "$FAKE_EXIT"\n'
+                'else exit 92; fi\n',
+                encoding="utf-8",
+            )
+            fake.chmod(0o700)
+            for name, listing, converts, exit_code in cases:
+                with self.subTest(case=name):
+                    env = {
+                        "PATH": tmp + ":/usr/bin:/bin",
+                        "GITHUB_REPOSITORY": "synthetic/example",
+                        "BASE_BRANCH": "main",
+                        "BRANCH": "automated/noid/main-update-workflows",
+                        "FAKE_LIST": listing,
+                        "FAKE_EXIT": str(exit_code),
+                    }
+                    result = subprocess.run(
+                        ["bash", "-c", script], env=env, text=True,
+                        capture_output=True, check=False,
+                    )
+                    self.assertEqual(result.returncode, exit_code, result.stderr)
+                    self.assertEqual("converted" in result.stdout, converts)
 
     def test_action_expressions_are_well_formed(self) -> None:
         self.assertNotIn(chr(92) + "$" + "{", self.content)
