@@ -20,7 +20,7 @@ inputs:
     required: false
     default: ''
   include:
-    description: Optional comma-separated filenames to manage; empty manages all installed templates.
+    description: Optional comma-separated catalog filenames to adopt or update; empty updates only workflows registered in the lock file.
     required: false
     default: ''
 

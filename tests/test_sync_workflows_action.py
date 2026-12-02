@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 import hashlib
+import json
+import subprocess
 import importlib.util
 import os
 import tempfile
@@ -82,7 +84,7 @@ class SyncWorkflowsActionTest(unittest.TestCase):
 
             self.assertFalse(report["blocked"])
             self.assertEqual(report["adopted"], ["npm-audit-fix.yml"])
-            self.assertEqual(report["removed_from_lock"], [])
+            self.assertEqual(report["missing_from_catalog"], [])
             self.assertEqual(
                 set(sync_module.parse_lock(lock)),
                 {"npm-audit-fix.yml", "lint.yml", "removed.yml"},
@@ -104,6 +106,45 @@ class SyncWorkflowsActionTest(unittest.TestCase):
                         sync_module.sync(source, target, lock, include=included)
             self.assertFalse(lock.exists())
 
+    def test_periodic_sync_only_updates_adopted_workflows(self) -> None:
+        temporary, source, target = self.fixture()
+        with temporary:
+            workflows = target / ".github/workflows"
+            (source / "lint.yml").write_text("name: New lint\n")
+            (source / "playwright.yml").write_text("name: New Playwright\n")
+            (source / "matching.yml").write_text("name: Matching\n")
+            lint = workflows / "lint.yml"
+            lint.write_text("name: Old lint\n")
+            legacy = workflows / "playwright.yml"
+            legacy.write_text("name: Legacy Playwright\n")
+            (workflows / "matching.yml").write_text("name: Matching\n")
+            lock = target / ".github/actions-lock.txt"
+            sync_module.write_lock(lock, {"lint.yml": sync_module.md5(lint)})
+
+            report = sync_module.sync(source, target, lock)
+
+            self.assertFalse(report["blocked"])
+            self.assertEqual(report["updated"], ["lint.yml"])
+            self.assertEqual(report["adopted"], [])
+            self.assertEqual(set(report["skipped"]), {"playwright.yml", "matching.yml"})
+            self.assertEqual(legacy.read_text(), "name: Legacy Playwright\n")
+            self.assertEqual(set(sync_module.parse_lock(lock)), {"lint.yml"})
+            self.assertFalse(sync_module.sync(source, target, lock)["changed"])
+
+    def test_periodic_sync_without_lock_does_not_enroll(self) -> None:
+        temporary, source, target = self.fixture()
+        with temporary:
+            (source / "lint.yml").write_text("name: Matching\n")
+            workflow = target / ".github/workflows/lint.yml"
+            workflow.write_text("name: Matching\n")
+            lock = target / ".github/actions-lock.txt"
+            report = sync_module.sync(source, target, lock)
+            self.assertFalse(report["blocked"])
+            self.assertFalse(report["changed"])
+            self.assertEqual(report["skipped"], ["lint.yml"])
+            self.assertIn("lint.yml: installed but not enrolled", sync_module.render_summary(report))
+            self.assertFalse(lock.exists())
+
     def test_adopts_matching_existing_workflow(self) -> None:
         temporary, source, target = self.fixture()
         with temporary:
@@ -117,6 +158,7 @@ class SyncWorkflowsActionTest(unittest.TestCase):
                 target,
                 target / ".github/actions-lock.txt",
                 catalog_commit="b" * 40,
+                include=frozenset({"lint.yml"}),
             )
 
             self.assertTrue(report["changed"])
@@ -134,7 +176,8 @@ class SyncWorkflowsActionTest(unittest.TestCase):
             target_file.write_text("name: Local\n", encoding="utf-8")
 
             report = sync_module.sync(
-                source, target, target / ".github/actions-lock.txt"
+                source, target, target / ".github/actions-lock.txt",
+                include=frozenset({"lint.yml"}),
             )
 
             self.assertFalse(report["changed"])
@@ -178,6 +221,7 @@ class SyncWorkflowsActionTest(unittest.TestCase):
 
             self.assertFalse(report["changed"])
             self.assertEqual(report["skipped"], ["unused.yml"])
+            self.assertNotIn("unused.yml: installed but not enrolled", sync_module.render_summary(report))
 
     def test_reports_unchanged_when_lock_matches_catalog(self) -> None:
         temporary, source, target = self.fixture()
@@ -227,7 +271,8 @@ class SyncWorkflowsActionTest(unittest.TestCase):
             )
 
             report = sync_module.sync(
-                source, target, target / ".github/actions-lock.txt"
+                source, target, target / ".github/actions-lock.txt",
+                include=frozenset({"sync.yml"}),
             )
 
             self.assertFalse(report["patch_failed"])
@@ -276,42 +321,207 @@ class SyncWorkflowsActionTest(unittest.TestCase):
             lock = sync_module.parse_lock_records(target / ".github/actions-lock.txt")
             self.assertEqual(lock["sync.yml"].digest, old_hash)
 
-    def test_removes_lock_entries_missing_from_catalog(self) -> None:
+    def test_refuses_local_changes_when_managed_template_changes(self) -> None:
+        for patched in (False, True):
+            for catalog_gap in (False, True):
+                with self.subTest(patched=patched, catalog_gap=catalog_gap):
+                    temporary, source, target = self.fixture()
+                    with temporary:
+                        template = source / "lint.yml"
+                        template.write_text("name: Old\njobs:\n  lint: old\n")
+                        local = target / ".github/workflows/lint.yml"
+                        local.write_bytes(template.read_bytes())
+                        if patched:
+                            Path(f"{local}.patch").write_text(
+                                "--- a/.github/workflows/lint.yml\n"
+                                "+++ b/.github/workflows/lint.yml\n"
+                                "@@ -2,2 +2,3 @@\n"
+                                " jobs:\n"
+                                "   lint: old\n"
+                                "+  local: yes\n"
+                            )
+                            local.write_text(local.read_text() + "  local: yes\n")
+                        lock = target / ".github/actions-lock.txt"
+                        adoption = sync_module.sync(
+                            source, target, lock, include=frozenset({template.name}),
+                        )
+                        self.assertFalse(adoption["blocked"])
+                        if catalog_gap:
+                            template.unlink()
+                            sync_module.sync(source, target, lock)
+                        local.write_text(local.read_text().replace("name: Old", "name: Local edit"))
+                        before, locked = local.read_bytes(), lock.read_bytes()
+                        template.write_text("name: New\njobs:\n  lint: old\n")
+
+                        report = sync_module.sync(source, target, lock)
+
+                        self.assertTrue(report["blocked"])
+                        self.assertFalse(report["changed"])
+                        self.assertEqual(report["diverged"], ["lint.yml"])
+                        self.assertEqual(local.read_bytes(), before)
+                        self.assertEqual(lock.read_bytes(), locked)
+
+    def test_cli_partial_update_preserves_divergent_workflow_and_lock(self) -> None:
         temporary, source, target = self.fixture()
         with temporary:
-            current = source / "lint.yml"
-            current.write_text("name: Current\n", encoding="utf-8")
-            (target / ".github/workflows/lint.yml").write_text(
-                "name: Current\n", encoding="utf-8"
+            workflows = target / ".github/workflows"
+            lock = target / ".github/actions-lock.txt"
+            names = ("a-safe.yml", "z-diverged.yml")
+            for name in names:
+                (source / name).write_text("name: Original\n")
+                (workflows / name).write_text("name: Original\n")
+            sync_module.sync(source, target, lock, include=frozenset(names))
+            original = sync_module.parse_lock_records(lock)
+            (workflows / names[1]).write_text("name: Local edit\n")
+            for name in names:
+                (source / name).write_text("name: Updated\n")
+            output = Path(temporary.name) / "output"
+            env = dict(
+                os.environ,
+                GITHUB_OUTPUT=str(output),
+                GITHUB_STEP_SUMMARY=str(Path(temporary.name) / "summary"),
+                RUNNER_TEMP=temporary.name,
             )
-            stale = target / ".github/workflows/old.yml"
-            stale.write_text("name: Local old workflow\n", encoding="utf-8")
-
-            sync_module.write_lock(
-                target / ".github/actions-lock.txt",
-                {
-                    "lint.yml": sync_module.md5(current),
-                    "old.yml": hashlib.md5(
-                        b"name: Old catalog workflow\n",
-                        usedforsecurity=False,
-                    ).hexdigest(),
-                },
+            result = subprocess.run(
+                ["python3", str(MODULE_PATH), "--source", str(source),
+                 "--target", str(target)],
+                env=env, capture_output=True, text=True, check=False,
             )
-
-            report = sync_module.sync(
-                source, target, target / ".github/actions-lock.txt"
-            )
-
+            self.assertEqual(result.returncode, 1, result.stderr)
+            report = json.loads(result.stdout)
+            self.assertTrue(report["blocked"])
             self.assertTrue(report["changed"])
-            self.assertEqual(report["removed_from_lock"], ["old.yml"])
-            self.assertEqual(
-                sync_module.parse_lock(target / ".github/actions-lock.txt"),
-                {"lint.yml": sync_module.sha256(current)},
+            self.assertEqual(report["updated"], [names[0]])
+            self.assertEqual(report["diverged"], [names[1]])
+            self.assertEqual((workflows / names[0]).read_text(), "name: Updated\n")
+            self.assertEqual((workflows / names[1]).read_text(), "name: Local edit\n")
+            records = sync_module.parse_lock_records(lock)
+            self.assertEqual(records[names[1]], original[names[1]])
+            self.assertEqual(records[names[0]].digest, sync_module.sha256(source / names[0]))
+            lines = output.read_text().splitlines()
+            self.assertIn("blocked=true", lines)
+            self.assertEqual(lines[-1], "changed=true")
+
+    def test_updates_verified_patched_workflow(self) -> None:
+        temporary, source, target = self.fixture()
+        with temporary:
+            template = source / "lint.yml"
+            template.write_text("name: Old\njobs:\n  lint: old\n")
+            local = target / ".github/workflows/lint.yml"
+            local.write_text(template.read_text() + "  local: yes\n")
+            Path(f"{local}.patch").write_text(
+                "--- a/.github/workflows/lint.yml\n"
+                "+++ b/.github/workflows/lint.yml\n"
+                "@@ -2,2 +2,3 @@\n"
+                " jobs:\n"
+                "   lint: old\n"
+                "+  local: yes\n"
             )
-            self.assertEqual(
-                stale.read_text(encoding="utf-8"),
-                "name: Local old workflow\n",
+            lock = target / ".github/actions-lock.txt"
+            sync_module.sync(source, target, lock, include=frozenset({template.name}))
+            template.unlink()
+            sync_module.sync(source, target, lock)
+            template.write_text("name: New\njobs:\n  lint: old\n")
+
+            report = sync_module.sync(source, target, lock)
+
+            self.assertFalse(report["blocked"])
+            self.assertEqual(report["updated"], ["lint.yml"])
+            self.assertEqual(local.read_text(), "name: New\njobs:\n  lint: old\n  local: yes\n")
+            self.assertEqual(sync_module.parse_lock(lock)[template.name], sync_module.sha256(template))
+            self.assertFalse(sync_module.sync(source, target, lock)["changed"])
+
+    def test_records_provenance_when_workflow_already_matches_new_template(self) -> None:
+        temporary, source, target = self.fixture()
+        with temporary:
+            template = source / "lint.yml"
+            template.write_text("name: Old\n")
+            local = target / ".github/workflows/lint.yml"
+            local.write_bytes(template.read_bytes())
+            lock = target / ".github/actions-lock.txt"
+            sync_module.sync(source, target, lock, include=frozenset({template.name}))
+            template.write_text("name: New\n")
+            local.write_bytes(template.read_bytes())
+            before = local.stat().st_mtime_ns
+
+            report = sync_module.sync(source, target, lock)
+
+            self.assertFalse(report["blocked"])
+            self.assertEqual(report["updated"], [])
+            self.assertEqual(report["provenance_updated"], ["lint.yml"])
+            self.assertEqual(local.stat().st_mtime_ns, before)
+            self.assertEqual(sync_module.parse_lock(lock)[template.name], sync_module.sha256(template))
+
+    def test_retains_enrollment_while_catalog_template_is_missing(self) -> None:
+        temporary, source, target = self.fixture()
+        with temporary:
+            workflows = target / ".github/workflows"
+            lock = target / ".github/actions-lock.txt"
+            missing = source / "old.yml"
+            missing.write_text("name: Old\n")
+            local = workflows / missing.name
+            local.write_bytes(missing.read_bytes())
+            current = source / "lint.yml"
+            current.write_text("name: Current\n")
+            (workflows / current.name).write_bytes(current.read_bytes())
+            sync_module.sync(
+                source, target, lock,
+                include=frozenset({missing.name, current.name}),
+                catalog_commit="b" * 40,
             )
+            enrolled = sync_module.parse_lock_records(lock)[missing.name]
+            original_lock = lock.read_bytes()
+
+            missing.unlink()
+            report = sync_module.sync(source, target, lock, catalog_commit="b" * 40)
+
+            self.assertFalse(report["blocked"])
+            self.assertFalse(report["changed"])
+            self.assertEqual(lock.read_bytes(), original_lock)
+            self.assertEqual(report["missing_from_catalog"], ["old.yml"])
+            self.assertEqual(local.read_text(), "name: Old\n")
+            self.assertIn("old.yml", sync_module.render_summary(report))
+
+            # A missing template must not stop updates of other enrolled workflows.
+            current.write_text("name: New lint\n")
+            report = sync_module.sync(source, target, lock, catalog_commit="c" * 40)
+            self.assertEqual(report["updated"], ["lint.yml"])
+            self.assertEqual(sync_module.parse_lock_records(lock)[missing.name], enrolled)
+            self.assertEqual(local.read_text(), "name: Old\n")
+
+            # Returning to the catalog resumes management, without re-adoption.
+            missing.write_text("name: Restored\n")
+            report = sync_module.sync(source, target, lock, catalog_commit="d" * 40)
+            self.assertFalse(report["blocked"])
+            self.assertEqual(report["updated"], ["old.yml"])
+            self.assertEqual(report["adopted"], [])
+            self.assertEqual(report["missing_from_catalog"], [])
+            self.assertEqual(local.read_bytes(), missing.read_bytes())
+            self.assertEqual(
+                sync_module.parse_lock(lock)[missing.name], sync_module.sha256(missing),
+            )
+            self.assertFalse(
+                sync_module.sync(source, target, lock, catalog_commit="d" * 40)["changed"]
+            )
+
+    def test_explicit_unenrollment_prevents_later_updates(self) -> None:
+        temporary, source, target = self.fixture()
+        with temporary:
+            template = source / "lint.yml"
+            template.write_text("name: Original\n")
+            local = target / ".github/workflows/lint.yml"
+            local.write_bytes(template.read_bytes())
+            lock = target / ".github/actions-lock.txt"
+            sync_module.sync(source, target, lock, include=frozenset({template.name}))
+
+            # The consumer deliberately removes the enrollment record.
+            sync_module.write_lock(lock, {})
+            template.write_text("name: Updated\n")
+            report = sync_module.sync(source, target, lock)
+            self.assertFalse(report["blocked"])
+            self.assertFalse(report["changed"])
+            self.assertEqual(local.read_text(), "name: Original\n")
+            self.assertEqual(sync_module.parse_lock(lock), {})
 
     def test_v3_lock_records_catalog_provenance_and_sha256(self) -> None:
         temporary, source, target = self.fixture()
@@ -328,6 +538,7 @@ class SyncWorkflowsActionTest(unittest.TestCase):
                 target,
                 target / ".github/actions-lock.txt",
                 catalog_commit="b" * 40,
+                include=frozenset({"lint.yml"}),
             )
 
             self.assertTrue(report["changed"])
@@ -443,6 +654,7 @@ class SyncWorkflowsActionTest(unittest.TestCase):
                 "adopted": [],
                 "unchanged": ["b.yml"],
                 "skipped": ["c.yml"],
+                "missing_from_catalog": [],
                 "failed": ["a.yml"],
                 "provenance_updated": [],
                 "details": ["- a.yml: Patch failed"],

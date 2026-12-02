@@ -145,12 +145,10 @@ def write_lock(
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def matches_source(entry: LockEntry, source_file: Path) -> bool:
-    if entry.algorithm == "md5":
-        return entry.digest == md5(source_file)
-    if entry.algorithm == "sha256":
-        return entry.digest == sha256(source_file)
-    raise ValueError(f"unsupported lock digest algorithm: {entry.algorithm}")
+def matches_content(entry: LockEntry, content: bytes) -> bool:
+    if entry.algorithm not in {"md5", "sha256"}:
+        raise ValueError(f"unsupported lock digest algorithm: {entry.algorithm}")
+    return hashlib.new(entry.algorithm, content, usedforsecurity=False).hexdigest() == entry.digest
 
 
 def desired_entry(
@@ -167,14 +165,14 @@ def desired_entry(
     )
 
 
-def apply_patch(target_root: Path, target_file: Path) -> tuple[bool, str]:
+def apply_patch(target_root: Path, target_file: Path, *, reverse: bool = False) -> tuple[bool, str]:
     patch_file = Path(f"{target_file}.patch")
     if not patch_file.is_file():
         return True, ""
 
     relative_patch = patch_file.relative_to(target_root)
     result = subprocess.run(
-        ["patch", "--batch", "--forward", "-p1"],
+        ["patch", "--batch", "--reverse" if reverse else "--forward", "-p1"],
         cwd=target_root,
         input=patch_file.read_bytes(),
         stdout=subprocess.PIPE,
@@ -189,23 +187,37 @@ def apply_patch(target_root: Path, target_file: Path) -> tuple[bool, str]:
 
 
 def render_expected(
-    source_file: Path,
+    content: bytes,
     target_file: Path,
+    *,
+    reverse: bool = False,
 ) -> tuple[bytes | None, bool, str]:
     patch_file = Path(f"{target_file}.patch")
     if not patch_file.is_file():
-        return source_file.read_bytes(), True, ""
+        return content, True, ""
 
     with tempfile.TemporaryDirectory() as directory:
         candidate_root = Path(directory)
-        candidate_file = candidate_root / ".github/workflows" / source_file.name
+        candidate_file = candidate_root / ".github/workflows" / target_file.name
         candidate_file.parent.mkdir(parents=True)
-        shutil.copyfile(source_file, candidate_file)
+        candidate_file.write_bytes(content)
         shutil.copyfile(patch_file, Path(f"{candidate_file}.patch"))
-        patch_ok, patch_message = apply_patch(candidate_root, candidate_file)
+        patch_ok, patch_message = apply_patch(candidate_root, candidate_file, reverse=reverse)
         if not patch_ok:
             return None, False, patch_message
         return candidate_file.read_bytes(), True, patch_message
+
+
+def matches_locked_workflow(entry: LockEntry, target_file: Path, local: bytes) -> bool:
+    if matches_content(entry, local):
+        return True
+    # Recover the previous catalog bytes without fetching history. The checksum
+    # and forward round trip must both match before replacing the installed file.
+    original, ok, _ = render_expected(local, target_file, reverse=True)
+    if not ok or original is None or not matches_content(entry, original):
+        return False
+    expected, ok, _ = render_expected(original, target_file)
+    return ok and expected == local
 
 
 def workflow_files(source: Path) -> list[Path]:
@@ -255,9 +267,11 @@ def sync(
         }
         scoped_entries &= include
 
-    stale_entries = sorted(scoped_entries - set(source_by_name))
-    for name in stale_entries:
-        del entries[name]
+    missing_from_catalog = sorted(scoped_entries - set(source_by_name))
+    for name in missing_from_catalog:
+        details.append(
+            f"- {name}: missing from catalog; retaining enrollment and local workflow"
+        )
 
     for name in sorted(scoped_entries):
         if name in source_by_name:
@@ -271,6 +285,11 @@ def sync(
 
     for name, source_file in source_by_name.items():
         target_file = target / ".github/workflows" / name
+        if include is None and name not in entries:
+            skipped.append(name)
+            if target_file.is_file():
+                details.append(f"- {name}: installed but not enrolled; skipped")
+            continue
 
         if not target_file.is_file():
             if name not in entries:
@@ -284,15 +303,16 @@ def sync(
             catalog_commit=catalog_commit,
         )
 
+        source_content = source_file.read_bytes()
+        local = target_file.read_bytes()
+        expected, patch_ok, patch_message = render_expected(source_content, target_file)
+        if not patch_ok or expected is None:
+            failed.append(name)
+            details.append(f"- {name}: {patch_message}")
+            continue
+
         if locked is None:
-            expected, patch_ok, patch_message = render_expected(
-                source_file, target_file
-            )
-            if not patch_ok:
-                failed.append(name)
-                details.append(f"- {name}: {patch_message}")
-                continue
-            if target_file.read_bytes() != expected:
+            if local != expected:
                 failed.append(name)
                 diverged.append(name)
                 details.append(
@@ -307,23 +327,7 @@ def sync(
                 details.append(f"- {name}: adopted; {patch_message}")
             continue
 
-        if matches_source(locked, source_file):
-            expected, patch_ok, patch_message = render_expected(
-                source_file, target_file
-            )
-            if not patch_ok:
-                failed.append(name)
-                details.append(f"- {name}: {patch_message}")
-                continue
-            if target_file.read_bytes() != expected:
-                failed.append(name)
-                diverged.append(name)
-                details.append(
-                    f"- {name}: local workflow diverged from the locked catalog "
-                    "version and local patch"
-                )
-                continue
-
+        if local == expected:
             if locked != desired:
                 entries[name] = desired
                 provenance_updated.append(name)
@@ -334,14 +338,15 @@ def sync(
                 unchanged.append(name)
             continue
 
-        # Evaluate the upstream file and its local patch in isolation first.
-        # Never replace the last known-good workflow or advance its lock on failure.
-        expected, patch_ok, patch_message = render_expected(
-            source_file, target_file
-        )
-        if not patch_ok or expected is None:
+        if matches_content(locked, source_content) or not matches_locked_workflow(
+            locked, target_file, local
+        ):
             failed.append(name)
-            details.append(f"- {name}: {patch_message}")
+            diverged.append(name)
+            details.append(
+                f"- {name}: local workflow diverged from the locked catalog "
+                "version and local patch"
+            )
             continue
 
         target_file.write_bytes(expected)
@@ -350,9 +355,7 @@ def sync(
         if patch_message:
             details.append(f"- {name}: {patch_message}")
 
-    lock_changed = bool(
-        updated or adopted or stale_entries or provenance_updated
-    )
+    lock_changed = bool(updated or adopted or provenance_updated)
     if lock_changed:
         write_lock(lock_path, entries)
 
@@ -368,7 +371,7 @@ def sync(
         "diverged": diverged,
         "provenance_updated": provenance_updated,
         "details": details,
-        "removed_from_lock": stale_entries,
+        "missing_from_catalog": missing_from_catalog,
     }
 
 
@@ -381,6 +384,7 @@ def render_summary(report: dict[str, object]) -> str:
         f"- Provenance updated: {len(report['provenance_updated'])}",
         f"- Unchanged: {len(report['unchanged'])}",
         f"- Skipped: {len(report['skipped'])}",
+        f"- Missing from catalog (enrollment retained): {len(report['missing_from_catalog'])}",
         f"- Failed: {len(report['failed'])}",
     ]
 
@@ -411,7 +415,7 @@ def main() -> int:
     parser.add_argument("--target", required=True, type=Path)
     parser.add_argument("--lock-file", default=".github/actions-lock.txt")
     parser.add_argument("--catalog-commit", default="")
-    parser.add_argument("--include", default="", help="Comma-separated workflow filenames")
+    parser.add_argument("--include", default="", help="Explicit catalog filenames to adopt or update; defaults to the lock file")
     args = parser.parse_args()
 
     try:
@@ -436,8 +440,11 @@ def main() -> int:
         summary_path = summary_root / "workflow-sync-summary.md"
         summary_path.parent.mkdir(parents=True, exist_ok=True)
         summary_path.write_text(summary, encoding="utf-8")
+        step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
+        if step_summary:
+            with Path(step_summary).open("a", encoding="utf-8") as handle:
+                handle.write(summary)
 
-        write_output("changed", str(report["changed"]).lower())
         write_output("patch_failed", str(report["patch_failed"]).lower())
         write_output("blocked", str(report["blocked"]).lower())
         write_output("updated", json.dumps(report["updated"], separators=(",", ":")))
@@ -446,6 +453,8 @@ def main() -> int:
         write_output("summary_file", str(summary_path))
 
         print(json.dumps(report, indent=2, sort_keys=True))
+        # Publish the completion marker only after the full result is available.
+        write_output("changed", str(report["changed"]).lower())
         return 1 if report["blocked"] else 0
     except (OSError, ValueError) as error:
         parser.error(str(error))

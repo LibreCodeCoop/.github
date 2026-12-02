@@ -16,13 +16,38 @@ LibreCodeCoop/.github catalog
     -> reviewable consumer pull request
 ```
 
-For gradual adoption, consumers can pass `include: npm-audit-fix.yml` to the
+For explicit adoption, consumers pass `include: npm-audit-fix.yml` to the
 `sync-workflows` action to enroll just that template while leaving other local
-workflows and existing lock entries untouched. An empty `include` retains the
-standard behavior of reconciling all installed catalog workflows. The selection
-must reference existing catalog filenames; missing filenames cause an error.
+workflows and existing lock entries untouched. An empty `include` updates only
+workflows already registered in `.github/actions-lock.txt` in the target branch;
+local workflows not registered in the lock are never implicitly adopted. An
+explicit selection must reference existing catalog filenames; missing filenames
+cause an error. Do not keep a second enrollment list in the periodic workflow.
 
-The updater manages workflows already installed in the consumer repository. It records catalog state in `.github/actions-lock.txt`, reapplies an optional `<workflow>.patch`, and refuses to overwrite unexplained local divergence.
+Before migrating existing consumers, reconcile their intended managed workflows
+with the lock. Installed catalog workflows that are not enrolled are listed in
+the job summary, even when no update PR is opened. A successful run does not
+mean all installed workflows are managed.
+
+If an enrolled template is absent from the catalog, periodic synchronization
+reports the missing template and retains its lock entry and local workflow.
+Updates resume automatically if the template returns. To stop managing a
+workflow, explicitly remove its entry from the consumer's lock in a reviewed
+pull request.
+
+The updater manages workflows explicitly registered in the consumer repository. It records catalog state in `.github/actions-lock.txt`, reapplies an optional `<workflow>.patch`, and refuses to overwrite unexplained local divergence.
+Before replacing a workflow with a changed catalog version, the updater checks
+that the installed file still matches the locked source (reversing and
+reapplying the local patch when necessary). If it cannot verify that match,
+reconcile the local workflow and its patch in a reviewed PR; the updater
+does not overwrite the file or advance its lock. If the installed file already
+matches the new catalog plus its patch, only the lock needs updating.
+
+If some managed workflows diverge or their patches fail, the synchronization
+job still fails. Completed, verified changes to other workflows can be
+published in a draft PR, with the failed workflows and their lock entries left
+untouched. An incomplete synchronization or cancellation cannot publish an
+update. Review and resolve the reported divergence before making the PR ready.
 
 ## Authentication
 
@@ -47,11 +72,15 @@ The `github-token` mode is explicit because events emitted using
 1. Install the desired templates from the organization catalog.
 2. Install `sync-workflow-templates.yml`.
 3. Configure one authentication mode.
-4. Run **Update workflows** manually once.
-5. Review and merge the generated update PR.
-6. Confirm a subsequent run is a no-op.
+4. Explicitly adopt the installed templates, including the updater itself. In a
+   local consumer checkout, run the catalog's `actions/sync-workflows/sync.py`
+   with `--source <catalog>/workflow-templates --target . --catalog-commit <catalog-sha>`
+   and `--include <comma-separated-filenames>`. The files must match the
+   catalog plus their local patches; the resulting lock is the enrollment record.
+5. Review and commit the installed workflows, patches and lock through a PR.
+6. Run **Update workflows** and confirm a subsequent run is a no-op.
 
-After installation, the updater runs weekly and can also be dispatched manually. It updates the installed workflows, including itself, through normal reviewable pull requests.
+After installation, the updater runs weekly and can also be dispatched manually. It updates the registered workflows, including itself when registered, through normal reviewable pull requests.
 
 Consumer-specific changes belong in `.github/workflows/<workflow>.patch`. Do not edit a managed workflow directly when the difference should survive synchronization.
 
