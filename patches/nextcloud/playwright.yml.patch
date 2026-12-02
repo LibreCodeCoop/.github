@@ -1,0 +1,54 @@
+--- upstream/vendor/nextcloud/playwright.yml
++++ workflow-templates/playwright.yml
+@@ -38,7 +38,7 @@
+ permissions:
+   contents: read
+ concurrency:
+-  group: playwright-${{ github.head_ref || github.run_id }}
++  group: playwright-${{ github.event.pull_request.number || github.run_id }}
+   cancel-in-progress: true
+ 
+ jobs:
+@@ -140,10 +140,10 @@
+ 
+   merge-reports:
+     # Merge reports after playwright-tests, even if some shards have failed
+-    if: ${{ !cancelled() }}
++    if: ${{ !cancelled() && needs.playwright-tests.result != 'skipped' }}
+     needs: [playwright-tests]
+ 
+-    runs-on: ubuntu-latest-low
++    runs-on: ubuntu-latest
+     steps:
+     - name: Restore context
+       id: cache
+@@ -178,9 +178,12 @@
+         merge-multiple: true
+ 
+     - name: Merge into HTML Report
++      id: merge
++      if: hashFiles('all-blob-reports/*.zip') != ''
+       run: npx playwright merge-reports --config tests/playwright/merge.config.ts --reporter html,github ./all-blob-reports
+ 
+     - name: Upload HTML report
++      if: steps.merge.outcome == 'success'
+       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+       with:
+         name: html-report--attempt-${{ github.run_attempt }}
+@@ -188,6 +191,7 @@
+         retention-days: 7
+ 
+     - name: How to show the logs
++      if: steps.merge.outcome == 'success'
+       run: |
+         echo 'To view the report:'
+         echo '  1. Extract the folder from the zip file'
+@@ -196,7 +200,7 @@
+   summary:
+     permissions:
+       contents: none
+-    runs-on: ubuntu-latest-low
++    runs-on: ubuntu-latest
+     needs: [playwright-tests]
+ 
+     if: always()
