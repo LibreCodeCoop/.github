@@ -16,7 +16,8 @@
 -        name: blob-report-${{ matrix.shardIndex }}
 +        name: blob-report-${{ matrix.shardIndex }}-attempt-${{ github.run_attempt }}
          path: blob-report
-         retention-days: 1
+-        retention-days: 1
++        # Respect repository artifact retention so partial reruns can reuse blobs.
  
    merge-reports:
      # Merge reports after playwright-tests, even if some shards have failed
