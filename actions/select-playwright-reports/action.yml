@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: 2026 LibreCode coop and contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+name: Select Playwright reports
+description: Select report artifacts from the latest execution of each shard in the current workflow run.
+
+inputs:
+  github-token:
+    description: Token with actions read access to the current workflow run.
+    required: true
+
+outputs:
+  artifact-ids:
+    description: Comma-separated artifact IDs for download-artifact, empty when no reports exist.
+    value: ${{ steps.select.outputs.artifact-ids }}
+
+runs:
+  using: composite
+  steps:
+    - name: Select current shard reports
+      id: select
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        SELECTOR_PATH: ${{ github.action_path }}
+      with:
+        github-token: ${{ inputs.github-token }}
+        script: |
+          const { selectReports } = require(process.env.SELECTOR_PATH + '/select.js')
+          await selectReports({ github, context, core })
