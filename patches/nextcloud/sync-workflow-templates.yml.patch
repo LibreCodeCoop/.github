@@ -143,7 +143,7 @@
  
        - name: Checkout app
          uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-@@ -56,112 +141,63 @@
+@@ -56,112 +141,84 @@
            path: target
            ref: ${{ matrix.branches }}
  
@@ -302,3 +302,24 @@
            labels: |
              dependencies
              3. to review
++
++      - name: Reconcile blocked synchronization PR draft status
++        if: ${{ !cancelled() && steps.auth-token.outcome == 'success' && steps.sync.outputs.blocked == 'true' }}
++        shell: bash
++        env:
++          GH_TOKEN: ${{ steps.auth-token.outputs.token }}
++          BASE_BRANCH: ${{ matrix.branches }}
++          BRANCH: automated/noid/${{ matrix.branches }}-update-workflows
++        run: |
++          set -euo pipefail
++          # An existing ready PR must be blocked even when no changes remain
++          # to publish or the commit signer did not run.
++          prs="$(gh api --method GET --paginate "repos/${GITHUB_REPOSITORY}/pulls" -f state=open -f head="${GITHUB_REPOSITORY_OWNER}:${BRANCH}" -f base="${BASE_BRANCH}" -f per_page=100 --jq '.[] | select(.head.repo.full_name == .base.repo.full_name) | "\(.number):\(.draft)"')"
++          [[ -n "${prs}" ]] || exit 0
++          if [[ ! "${prs}" =~ ^([0-9]+):(true|false)$ ]]; then
++            echo "::error::Unexpected synchronization pull request inventory"
++            exit 1
++          fi
++          if [[ "${BASH_REMATCH[2]}" == false ]]; then
++            gh pr ready "${BASH_REMATCH[1]}" --repo "${GITHUB_REPOSITORY}" --undo
++          fi
