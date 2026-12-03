@@ -68,6 +68,7 @@ const github = {
         self.assertIn("!cancelled() && needs.playwright-tests.result != 'skipped'", merge_job)
         self.assertNotIn("needs.playwright-tests.result == 'success'", merge_job)
         self.assertIn("artifact-ids: " + "$" + "{{ steps.report-ids.outputs.result }}", merge_job)
+        self.assertIn("github-token: " + "$" + "{{ github.token }}", merge_job)
         self.assertIn("name: blob-report-" + "$" + "{{ matrix.shardIndex }}-attempt-" + "$" + "{{ github.run_attempt }}", workflow)
         merge_step = merge_job.split("    - name: Merge into HTML Report\n", 1)[1]
         self.assertIn("if: steps.report-ids.outputs.result != '' && hashFiles('all-blob-reports/*.zip') != ''", merge_step)
