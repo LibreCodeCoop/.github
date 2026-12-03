@@ -13,7 +13,8 @@ class PlaywrightWorkflowTest(unittest.TestCase):
         merge_job = workflow.split("  merge-reports:\n", 1)[1].split("  summary:\n", 1)[0]
         self.assertIn("!cancelled() && needs.playwright-tests.result != 'skipped'", merge_job)
         self.assertNotIn("needs.playwright-tests.result == 'success'", merge_job)
-        self.assertIn("pattern: blob-report-*", merge_job)
+        self.assertIn("pattern: blob-report-*-attempt-" + "$" + "{{ github.run_attempt }}", merge_job)
+        self.assertIn("name: blob-report-" + "$" + "{{ matrix.shardIndex }}-attempt-" + "$" + "{{ github.run_attempt }}", workflow)
         merge_step = merge_job.split("    - name: Merge into HTML Report\n", 1)[1]
         self.assertIn("if: hashFiles('all-blob-reports/*.zip') != ''", merge_step)
         self.assertIn("id: merge", merge_step)
