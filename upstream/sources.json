@@ -163,6 +163,15 @@
       "destination": "upstream/vendor/nextcloud/phpunit-mariadb.yml"
     },
     {
+      "name": "nextcloud-phpunit-mysql",
+      "repository": "nextcloud/.github",
+      "ref": "master",
+      "path": "workflow-templates/phpunit-mysql.yml",
+      "url": "https://raw.githubusercontent.com/nextcloud/.github/c2798fc61844a6420779add9f5e1b51f8aabfd87/workflow-templates/phpunit-mysql.yml",
+      "sha256": "d00084fa42e8b436fd566d0dbea1eb72bf452a9514989bbcc3955079b2e3bf75",
+      "destination": "upstream/vendor/nextcloud/phpunit-mysql.yml"
+    },
+    {
       "name": "nextcloud-phpunit-pgsql",
       "repository": "nextcloud/.github",
       "ref": "master",
