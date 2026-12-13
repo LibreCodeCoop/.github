@@ -136,6 +136,12 @@
       "destination": "workflow-templates/phpunit-mariadb.yml"
     },
     {
+      "name": "nextcloud-phpunit-mysql",
+      "source": "upstream/vendor/nextcloud/phpunit-mysql.yml",
+      "patches": [],
+      "destination": "workflow-templates/phpunit-mysql.yml"
+    },
+    {
       "name": "nextcloud-phpunit-pgsql",
       "source": "upstream/vendor/nextcloud/phpunit-pgsql.yml",
       "patches": [],

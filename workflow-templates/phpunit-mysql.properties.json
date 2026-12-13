@@ -1,0 +1,13 @@
+{
+  "name": "PHPUnit MySQL",
+  "description": "Run standard Nextcloud PHPUnit unit and integration tests with MySQL.",
+  "iconName": "octicon codescan-checkmark",
+  "categories": [
+    "PHP",
+    "test"
+  ],
+  "filePatterns": [
+    "^composer.json$",
+    "^phpunit.xml.*$"
+  ]
+}
