@@ -26,8 +26,7 @@ jobs:
 
     outputs:
       src: ${{ steps.changes.outputs.src }}
-      php-version: ${{ steps.versions.outputs.php-available-list }}
-      server-max: ${{ steps.versions.outputs.branches-max-list }}
+      matrix: ${{ steps.versions.outputs.sparse-matrix }}
 
     steps:
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -66,9 +65,7 @@ jobs:
 
     strategy:
       fail-fast: false
-      matrix:
-        php-versions: ${{ fromJson(needs.changes-and-matrix.outputs.php-version) }}
-        server-versions: ${{ fromJson(needs.changes-and-matrix.outputs.server-max) }}
+      matrix: ${{ fromJson(needs.changes-and-matrix.outputs.matrix) }}
 
     name: PostgreSQL PHP ${{ matrix.php-versions }} Nextcloud ${{ matrix.server-versions }}
 

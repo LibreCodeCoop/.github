@@ -31,7 +31,7 @@ ordered patch list and a generated workflow under GitHub's native `workflow-temp
 
 ## Standard PHP and browser-testing workflows
 
-The organization also publishes the official Nextcloud PHPStan, SQLite/MariaDB/PostgreSQL
+The organization also publishes the official Nextcloud PHPStan, SQLite/MariaDB/MySQL/PostgreSQL
 PHPUnit, and Playwright templates. Their source files are vendored by immutable
 Nextcloud commits and checksums. Unlike product-local workflow forks, these
 shared templates are updated by the normal upstream refresh procedure.
@@ -41,6 +41,30 @@ shared templates are updated by the normal upstream refresh procedure.
 **after** upstream patches. It does not edit the vendored Nextcloud files,
 change comments, or change any other workflow strings. This avoids repeated
 consumer runner patches while preserving provenance and future updates.
+
+The PHP database templates use the official Nextcloud version-matrix
+`sparse-matrix` output, including the engine-version axis where applicable.
+This covers each declared server and supported PHP version without duplicating
+the upstream resolver. It does not promise every server/PHP Cartesian pair.
+Apps needing a full matrix or extra supported combinations use a consumer
+patch. A maximum-only matrix is not sufficient evidence of a multi-major
+compatibility claim.
+
+The MariaDB template uses the 10.11 and 11.4 service families, both listed in
+the maintained Nextcloud requirements at the time of this change. The former
+10.6 lane is not supported by Nextcloud 35 and 36. Legacy consumers needing
+10.6 coverage may retain it in a compatible local patch. Review the current
+[stable](https://docs.nextcloud.com/server/stable/admin_manual/installation/system_requirements.html)
+and [upcoming](https://docs.nextcloud.com/server/latest/admin_manual/installation/system_requirements.html)
+requirements when changing these axes; never treat MariaDB as MySQL proof.
+
+The SQLite/MariaDB/PostgreSQL maximum-only upstream definitions remain
+unaltered under `upstream/vendor/`; the small rendered changes match the
+matrix interface already used by the upstream MySQL template. See the
+[upstream snapshot](https://github.com/nextcloud/.github/tree/0baa3a854e7b184a49a00508f5860ce9845eebf3/workflow-templates)
+and the [pinned action](https://github.com/nextcloud-libraries/nextcloud-version-matrix/tree/71959de73c244b11ecbf4503b87c41d65b0f64ae).
+Use the actual `appinfo/info.xml` app ID, using the existing APP_NAME
+override in a consumer patch when the repository name differs.
 
 Consumer application behavior such as database/fixture provisioning, custom
 Playwright assertions, or bespoke PHPStan policy belongs in a small local

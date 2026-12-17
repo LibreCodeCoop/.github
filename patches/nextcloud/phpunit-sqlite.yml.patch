@@ -1,0 +1,19 @@
+--- upstream/vendor/nextcloud/phpunit-sqlite.yml
++++ workflow-templates/phpunit-sqlite.yml
+@@ -27,6 +27,5 @@
+     outputs:
+       src: ${{ steps.changes.outputs.src }}
+-      php-version: ${{ steps.versions.outputs.php-available-list }}
+-      server-max: ${{ steps.versions.outputs.branches-max-list }}
++      matrix: ${{ steps.versions.outputs.sparse-matrix }}
+
+     steps:
+@@ -67,7 +66,5 @@
+     strategy:
+       fail-fast: false
+-      matrix:
+-        php-versions: ${{ fromJson(needs.changes-and-matrix.outputs.php-version) }}
+-        server-versions: ${{ fromJson(needs.changes-and-matrix.outputs.server-max) }}
++      matrix: ${{ fromJson(needs.changes-and-matrix.outputs.matrix) }}
+
+     name: SQLite PHP ${{ matrix.php-versions }} Nextcloud ${{ matrix.server-versions }}
