@@ -667,6 +667,131 @@ class SyncWorkflowsActionTest(unittest.TestCase):
         self.assertIn("- Failed: 1", summary)
         self.assertIn("- a.yml: Patch failed", summary)
 
+    def test_dependabot_excludes_managed_workflows(self) -> None:
+        temporary, source, target = self.fixture()
+        with temporary:
+            (source / "reuse.yml").write_text("name: REUSE\n")
+            (target / ".github/workflows/reuse.yml").write_text("name: REUSE\n")
+            (target / ".github/workflows/local.yml").write_text("name: Local\n")
+            config = target / ".github/dependabot.yml"
+            config.write_text(
+                "version: 2\n"
+                "updates:\n"
+                "  - package-ecosystem: composer\n"
+                "    directory: /\n"
+                "\n"
+                "  - package-ecosystem: \"github-actions\"\n"
+                "    directory: \"/\"\n"
+                "    schedule:\n"
+                "      interval: daily\n"
+                "\n"
+                "  # Devcontainer images\n"
+                "  - package-ecosystem: docker-compose\n"
+                "    directory: /.devcontainer\n"
+            )
+            lock = target / ".github/actions-lock.txt"
+
+            report = sync_module.sync(
+                source, target, lock, include=frozenset({"reuse.yml"})
+            )
+
+            self.assertTrue(report["changed"])
+            self.assertTrue(report["dependabot_updated"])
+            self.assertEqual(
+                config.read_text(),
+                "version: 2\n"
+                "updates:\n"
+                "  - package-ecosystem: composer\n"
+                "    directory: /\n"
+                "\n"
+                "  - package-ecosystem: \"github-actions\"\n"
+                "    directory: \"/\"\n"
+                "    schedule:\n"
+                "      interval: daily\n"
+                "    # BEGIN workflow catalog managed exclude-paths\n"
+                "    exclude-paths:\n"
+                "      - \".github/workflows/reuse.yml\"\n"
+                "    # END workflow catalog managed exclude-paths\n"
+                "\n"
+                "  # Devcontainer images\n"
+                "  - package-ecosystem: docker-compose\n"
+                "    directory: /.devcontainer\n",
+            )
+
+            repeat = sync_module.sync(source, target, lock)
+
+            self.assertFalse(repeat["changed"])
+            self.assertFalse(repeat["dependabot_updated"])
+
+    def test_dependabot_excludes_follow_enrollment_at_column_zero(self) -> None:
+        temporary, _, target = self.fixture()
+        with temporary:
+            for name in ("a.yml", "b.yml"):
+                (target / ".github/workflows" / name).write_text("name: x\n")
+            config = target / ".github/dependabot.yml"
+            config.write_text(
+                "version: 2\n"
+                "updates:\n"
+                "- package-ecosystem: 'github-actions'  # actions\n"
+                "  directory: '/'\n"
+                "  # BEGIN workflow catalog managed exclude-paths\n"
+                "  exclude-paths:\n"
+                "    - \".github/workflows/old.yml\"\n"
+                "  # END workflow catalog managed exclude-paths\n"
+                "- package-ecosystem: composer\n"
+                "  directory: '/'"
+            )
+
+            path, _ = sync_module.sync_dependabot_excludes(target, ["a.yml", "b.yml"])
+
+            self.assertEqual(path, config)
+            self.assertEqual(
+                config.read_text(),
+                "version: 2\n"
+                "updates:\n"
+                "- package-ecosystem: 'github-actions'  # actions\n"
+                "  directory: '/'\n"
+                "  # BEGIN workflow catalog managed exclude-paths\n"
+                "  exclude-paths:\n"
+                "    - \".github/workflows/a.yml\"\n"
+                "    - \".github/workflows/b.yml\"\n"
+                "  # END workflow catalog managed exclude-paths\n"
+                "- package-ecosystem: composer\n"
+                "  directory: '/'\n",
+            )
+
+            path, _ = sync_module.sync_dependabot_excludes(target, [])
+
+            self.assertEqual(path, config)
+            self.assertNotIn("exclude-paths", config.read_text())
+
+    def test_dependabot_unmanaged_exclude_paths_are_preserved(self) -> None:
+        temporary, _, target = self.fixture()
+        with temporary:
+            config = target / ".github/dependabot.yml"
+            content = (
+                "version: 2\n"
+                "updates:\n"
+                "  - package-ecosystem: github-actions\n"
+                "    directory: /\n"
+                "    exclude-paths:\n"
+                "      - vendor/**\n"
+            )
+            config.write_text(content)
+
+            path, details = sync_module.sync_dependabot_excludes(target, ["a.yml"])
+
+            self.assertIsNone(path)
+            self.assertEqual(config.read_text(), content)
+            self.assertIn("own exclude-paths", details[0])
+
+    def test_dependabot_config_is_optional(self) -> None:
+        temporary, _, target = self.fixture()
+        with temporary:
+            self.assertEqual(
+                sync_module.sync_dependabot_excludes(target, ["a.yml"]), (None, [])
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

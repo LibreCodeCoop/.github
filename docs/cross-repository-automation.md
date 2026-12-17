@@ -84,6 +84,8 @@ After installation, the updater runs weekly and can also be dispatched manually.
 
 Consumer-specific changes belong in `.github/workflows/<workflow>.patch`. Do not edit a managed workflow directly when the difference should survive synchronization.
 
+Action pins in managed workflows change only through the catalog, whose own Dependabot configuration updates `workflow-templates/`. A consumer Dependabot bump of a managed workflow would make it diverge from the lock and block the next synchronization. The updater therefore keeps a marked `exclude-paths` block, listing every enrolled workflow, in each `github-actions` entry of the consumer's `.github/dependabot.yml`; consumer Dependabot keeps updating local workflows only. Do not edit inside the markers. An entry that already declares its own `exclude-paths` is left untouched and reported in the PR summary, so add the managed workflows to it by hand.
+
 The catalog updater targets only the consumer's default branch by default. Projects with maintained long-lived release branches should declare those branches through a consumer-local patch to `sync-workflow-templates.yml`; branch lifecycle is consumer policy and must not be hard-coded in the organization template.
 
 ## Submodule dependency commands

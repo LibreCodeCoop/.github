@@ -8,6 +8,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -228,6 +229,109 @@ def workflow_files(source: Path) -> list[Path]:
     )
 
 
+DEPENDABOT_CONFIGS = (".github/dependabot.yml", ".github/dependabot.yaml")
+DEPENDABOT_EXCLUDE_BEGIN = "# BEGIN workflow catalog managed exclude-paths"
+DEPENDABOT_EXCLUDE_END = "# END workflow catalog managed exclude-paths"
+_ECOSYSTEM_ITEM = re.compile(
+    r"^(?P<indent>[ ]*)-(?P<gap>[ ]+)package-ecosystem:[ ]*"
+    r"(?P<quote>[\"']?)(?P<ecosystem>[A-Za-z0-9_-]+)(?P=quote)[ ]*(?:#.*)?$"
+)
+
+
+def _indentation(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
+def sync_dependabot_excludes(
+    target: Path, managed: list[str]
+) -> tuple[Path | None, list[str]]:
+    """Keep Dependabot away from workflows that the catalog owns.
+
+    Every github-actions update entry of the consumer's Dependabot
+    configuration receives a marked ``exclude-paths`` block listing the
+    managed workflows, so action pins in them only change through the
+    catalog. Returns the rewritten configuration path, if any, and details.
+    """
+    config = next(
+        (target / name for name in DEPENDABOT_CONFIGS if (target / name).is_file()),
+        None,
+    )
+    if config is None:
+        return None, []
+
+    original = config.read_text(encoding="utf-8")
+    lines = original.splitlines(keepends=True)
+    if lines and not lines[-1].endswith("\n"):
+        lines[-1] += "\n"
+    details: list[str] = []
+    result: list[str] = []
+    index = 0
+    while index < len(lines):
+        match = _ECOSYSTEM_ITEM.match(lines[index].rstrip("\n"))
+        if match is None or match["ecosystem"] != "github-actions":
+            result.append(lines[index])
+            index += 1
+            continue
+
+        item_indent = len(match["indent"])
+        key_indent = " " * (item_indent + 1 + len(match["gap"]))
+        end = index + 1
+        while end < len(lines):
+            stripped = lines[end].strip()
+            if stripped and _indentation(lines[end]) <= item_indent:
+                break
+            end += 1
+        while end > index + 1 and not lines[end - 1].strip():
+            end -= 1
+
+        item: list[str] = []
+        inside_block = False
+        for line in lines[index:end]:
+            stripped = line.strip()
+            if stripped == DEPENDABOT_EXCLUDE_BEGIN:
+                inside_block = True
+                continue
+            if stripped == DEPENDABOT_EXCLUDE_END:
+                inside_block = False
+                continue
+            if not inside_block:
+                item.append(line)
+
+        unmanaged = any(
+            line.startswith(f"{key_indent}exclude-paths:") for line in item
+        )
+        if unmanaged:
+            details.append(
+                f"- {config.relative_to(target)}: github-actions entry already has "
+                "its own exclude-paths; add the managed workflows to it by hand"
+            )
+        elif managed:
+            item.extend(
+                [
+                    f"{key_indent}{DEPENDABOT_EXCLUDE_BEGIN}\n",
+                    f"{key_indent}exclude-paths:\n",
+                    *(
+                        f'{key_indent}  - ".github/workflows/{name}"\n'
+                        for name in managed
+                    ),
+                    f"{key_indent}{DEPENDABOT_EXCLUDE_END}\n",
+                ]
+            )
+        result.extend(item)
+        index = end
+
+    rendered = "".join(result)
+    if rendered == original:
+        return None, details
+
+    config.write_text(rendered, encoding="utf-8")
+    details.append(
+        f"- {config.relative_to(target)}: Dependabot excludes the "
+        f"{len(managed)} managed workflow(s)"
+    )
+    return config, details
+
+
 def sync(
     source: Path,
     target: Path,
@@ -359,8 +463,15 @@ def sync(
     if lock_changed:
         write_lock(lock_path, entries)
 
+    managed = sorted(
+        name for name in entries if (target / ".github/workflows" / name).is_file()
+    )
+    dependabot_config, dependabot_details = sync_dependabot_excludes(target, managed)
+    details.extend(dependabot_details)
+
     return {
-        "changed": lock_changed,
+        "changed": lock_changed or dependabot_config is not None,
+        "dependabot_updated": dependabot_config is not None,
         "patch_failed": bool(set(failed) - set(diverged)),
         "blocked": bool(diverged or failed),
         "updated": updated,

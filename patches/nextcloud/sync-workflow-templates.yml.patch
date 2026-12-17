@@ -143,7 +143,7 @@
  
        - name: Checkout app
          uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-@@ -56,112 +141,84 @@
+@@ -56,112 +141,86 @@
            path: target
            ref: ${{ matrix.branches }}
  
@@ -293,7 +293,10 @@
            title: '[${{ matrix.branches }}] ci(actions): Update workflow templates from organization template repository'
 +          draft: ${{ steps.sync.outputs.blocked == 'true' && 'always-true' || 'false' }}
 -          draft: ${{ env.DRAFT_ONLY == 1 }}
-           add-paths: .github/workflows/*.yml,.github/actions-lock.txt
+-          add-paths: .github/workflows/*.yml,.github/actions-lock.txt
++          # .github/*.y*ml also matches the workflows, so this pathspec never
++          # misses; a pathspec without matches would make git add nothing.
++          add-paths: .github/*.y*ml,.github/actions-lock.txt
            body: |
 +            Automated update of workflow templates from [LibreCodeCoop/.github](https://github.com/LibreCodeCoop/.github)
 +            ${{ steps.sync.outputs.summary }}
