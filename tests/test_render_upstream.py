@@ -178,6 +178,39 @@ class RenderUpstreamTest(unittest.TestCase):
 
             check(load_templates(manifest), root)
 
+    def test_check_accepts_action_pin_drift_in_list_item_steps(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root, manifest = self.fixture(directory)
+            step = "    steps:\n      - uses: actions/setup-node@{} # {}\n"
+            source = root / "upstream/vendor/example.yml"
+            source.write_text(
+                "name: Example\n\njobs:\n  test:\n" + step.format("1" * 40, "v1"),
+                encoding="utf-8",
+            )
+            manifest.write_text(
+                json.dumps(
+                    {
+                        "templates": [
+                            {
+                                "name": "example",
+                                "source": "upstream/vendor/example.yml",
+                                "patches": [],
+                                "destination": "workflow-templates/example.yml",
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            destination = root / "workflow-templates/example.yml"
+            destination.parent.mkdir(parents=True)
+            destination.write_text(
+                "name: Example\n\njobs:\n  test:\n" + step.format("2" * 40, "v2"),
+                encoding="utf-8",
+            )
+
+            check(load_templates(manifest), root)
+
     def test_sync_reports_failure_and_continues(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root, manifest = self.fixture(directory)
