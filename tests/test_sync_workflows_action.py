@@ -785,6 +785,65 @@ class SyncWorkflowsActionTest(unittest.TestCase):
             self.assertEqual(config.read_text(), content)
             self.assertIn("own exclude-paths", details[0])
 
+    def test_dependabot_ecosystem_key_order_and_comments(self) -> None:
+        temporary, _, target = self.fixture()
+        with temporary:
+            config = target / ".github/dependabot.yml"
+            config.write_text(
+                "version: 2\n"
+                "updates:\n"
+                "  - directory: /\n"
+                "    package-ecosystem: github-actions\n"
+                "    schedule:\n"
+                "# keep weekly\n"
+                "      interval: weekly\n"
+                "  # next entry\n"
+                "  - directory: /\n"
+                "    package-ecosystem: composer\n"
+            )
+
+            path, _ = sync_module.sync_dependabot_excludes(target, ["a.yml"])
+
+            self.assertEqual(path, config)
+            self.assertEqual(
+                config.read_text(),
+                "version: 2\n"
+                "updates:\n"
+                "  - directory: /\n"
+                "    package-ecosystem: github-actions\n"
+                "    schedule:\n"
+                "# keep weekly\n"
+                "      interval: weekly\n"
+                "    # BEGIN workflow catalog managed exclude-paths\n"
+                "    exclude-paths:\n"
+                "      - \".github/workflows/a.yml\"\n"
+                "    # END workflow catalog managed exclude-paths\n"
+                "  # next entry\n"
+                "  - directory: /\n"
+                "    package-ecosystem: composer\n",
+            )
+
+    def test_dependabot_quoted_unmanaged_exclude_paths_are_preserved(self) -> None:
+        temporary, _, target = self.fixture()
+        with temporary:
+            config = target / ".github/dependabot.yml"
+            for key in ('"exclude-paths"', "'exclude-paths'"):
+                content = (
+                    "version: 2\n"
+                    "updates:\n"
+                    "  - package-ecosystem: github-actions\n"
+                    "    directory: /\n"
+                    f"    {key}:\n"
+                    "      - vendor/**\n"
+                )
+                config.write_text(content)
+
+                path, details = sync_module.sync_dependabot_excludes(target, ["a.yml"])
+
+                self.assertIsNone(path)
+                self.assertEqual(config.read_text(), content)
+                self.assertIn("own exclude-paths", details[0])
+
     def test_dependabot_config_is_optional(self) -> None:
         temporary, _, target = self.fixture()
         with temporary:

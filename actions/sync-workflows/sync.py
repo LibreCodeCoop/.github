@@ -232,14 +232,40 @@ def workflow_files(source: Path) -> list[Path]:
 DEPENDABOT_CONFIGS = (".github/dependabot.yml", ".github/dependabot.yaml")
 DEPENDABOT_EXCLUDE_BEGIN = "# BEGIN workflow catalog managed exclude-paths"
 DEPENDABOT_EXCLUDE_END = "# END workflow catalog managed exclude-paths"
-_ECOSYSTEM_ITEM = re.compile(
-    r"^(?P<indent>[ ]*)-(?P<gap>[ ]+)package-ecosystem:[ ]*"
-    r"(?P<quote>[\"']?)(?P<ecosystem>[A-Za-z0-9_-]+)(?P=quote)[ ]*(?:#.*)?$"
+_UPDATES_KEY = re.compile(r"^[\"']?updates[\"']?[ ]*:[ ]*(?:#.*)?$")
+_LIST_ITEM = re.compile(r"^(?P<indent>[ ]*)-(?P<gap>[ ]+)\S")
+
+
+def _mapping_key(name: str) -> re.Pattern[str]:
+    return re.compile(rf"^(?P<quote>[\"']?){re.escape(name)}(?P=quote)[ ]*:(?:[ ]+|$)")
+
+
+_ECOSYSTEM_KEY = re.compile(
+    r"^(?P<quote>[\"']?)package-ecosystem(?P=quote)[ ]*:[ ]*"
+    r"(?P<value_quote>[\"']?)(?P<ecosystem>[A-Za-z0-9_-]+)(?P=value_quote)[ ]*(?:#.*)?$"
 )
+_EXCLUDE_PATHS_KEY = _mapping_key("exclude-paths")
 
 
 def _indentation(line: str) -> int:
     return len(line) - len(line.lstrip(" "))
+
+
+def _is_comment_or_blank(line: str) -> bool:
+    stripped = line.strip()
+    return not stripped or stripped.startswith("#")
+
+
+def _item_keys(item: list[str], key_indent: int) -> list[str]:
+    """Return the item's own top-level mapping entries, without indentation."""
+    first = item[0][key_indent:]
+    keys = [first]
+    keys.extend(
+        line[key_indent:]
+        for line in item[1:]
+        if not _is_comment_or_blank(line) and _indentation(line) == key_indent
+    )
+    return keys
 
 
 def sync_dependabot_excludes(
@@ -265,23 +291,53 @@ def sync_dependabot_excludes(
         lines[-1] += "\n"
     details: list[str] = []
     result: list[str] = []
-    index = 0
+
+    updates = next(
+        (number for number, line in enumerate(lines) if _UPDATES_KEY.match(line.rstrip("\n"))),
+        None,
+    )
+    if updates is None:
+        return None, details
+    first_item = next(
+        (
+            number
+            for number in range(updates + 1, len(lines))
+            if not _is_comment_or_blank(lines[number])
+        ),
+        None,
+    )
+    first_match = (
+        _LIST_ITEM.match(lines[first_item]) if first_item is not None else None
+    )
+    if first_match is None:
+        return None, details
+    item_indent = len(first_match["indent"])
+
+    result.extend(lines[:first_item])
+    index = first_item
     while index < len(lines):
-        match = _ECOSYSTEM_ITEM.match(lines[index].rstrip("\n"))
-        if match is None or match["ecosystem"] != "github-actions":
+        match = _LIST_ITEM.match(lines[index])
+        if match is None or len(match["indent"]) != item_indent:
             result.append(lines[index])
             index += 1
             continue
 
-        item_indent = len(match["indent"])
-        key_indent = " " * (item_indent + 1 + len(match["gap"]))
+        key_indent = item_indent + 1 + len(match["gap"])
+        # Comments do not end a YAML collection: only content does.
         end = index + 1
         while end < len(lines):
-            stripped = lines[end].strip()
-            if stripped and _indentation(lines[end]) <= item_indent:
+            if not _is_comment_or_blank(lines[end]) and _indentation(lines[end]) <= item_indent:
                 break
             end += 1
-        while end > index + 1 and not lines[end - 1].strip():
+        # Blank lines and comments shallower than the item's keys right before
+        # the next entry belong to that entry, not to this one.
+        while end > index + 1 and (
+            not lines[end - 1].strip()
+            or (
+                lines[end - 1].lstrip().startswith("#")
+                and _indentation(lines[end - 1]) < key_indent
+            )
+        ):
             end -= 1
 
         item: list[str] = []
@@ -297,10 +353,18 @@ def sync_dependabot_excludes(
             if not inside_block:
                 item.append(line)
 
-        unmanaged = any(
-            line.startswith(f"{key_indent}exclude-paths:") for line in item
+        keys = _item_keys(item, key_indent)
+        ecosystem = next(
+            (found for key in keys if (found := _ECOSYSTEM_KEY.match(key.rstrip("\n")))),
+            None,
         )
-        if unmanaged:
+        if ecosystem is None or ecosystem["ecosystem"] != "github-actions":
+            result.extend(lines[index:end])
+            index = end
+            continue
+
+        indent = " " * key_indent
+        if any(_EXCLUDE_PATHS_KEY.match(key) for key in keys):
             details.append(
                 f"- {config.relative_to(target)}: github-actions entry already has "
                 "its own exclude-paths; add the managed workflows to it by hand"
@@ -308,13 +372,13 @@ def sync_dependabot_excludes(
         elif managed:
             item.extend(
                 [
-                    f"{key_indent}{DEPENDABOT_EXCLUDE_BEGIN}\n",
-                    f"{key_indent}exclude-paths:\n",
+                    f"{indent}{DEPENDABOT_EXCLUDE_BEGIN}\n",
+                    f"{indent}exclude-paths:\n",
                     *(
-                        f'{key_indent}  - ".github/workflows/{name}"\n'
+                        f'{indent}  - ".github/workflows/{name}"\n'
                         for name in managed
                     ),
-                    f"{key_indent}{DEPENDABOT_EXCLUDE_END}\n",
+                    f"{indent}{DEPENDABOT_EXCLUDE_END}\n",
                 ]
             )
         result.extend(item)
