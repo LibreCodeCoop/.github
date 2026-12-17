@@ -18,7 +18,7 @@ RUNNER_RE = re.compile(r"^(?P<start>[ \t]*runs-on:[ \t]*)(?P<runner>[A-Za-z0-9_-
 RUNNER_NAME_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 ACTION_USE_RE = re.compile(
-    r"^(?P<prefix>\s*uses:\s*)(?P<action>[^@\s]+)@(?P<ref>[0-9a-f]{40})(?P<suffix>\s*(?:#.*)?)$",
+    r"^(?P<prefix>\s*(?:-\s+)?uses:\s*)(?P<action>[^@\s]+)@(?P<ref>[0-9a-f]{40})(?P<suffix>\s*(?:#.*)?)$",
     re.MULTILINE,
 )
 

@@ -41,7 +41,7 @@ runs:
   using: composite
   steps:
     - name: Check actor permission
-      uses: LibreCodeCoop/release-tool/actions/authorization-check@51355769089a6796c23d6c966108afbdaf858c32 # v0.12.0
+      uses: LibreCodeCoop/release-tool/actions/authorization-check@63ceba979644c97b7781f3e7b4496c68d0ebddb3 # v0.12.1
       with:
         github-token: ${{ inputs.github-token }}
         repository: ${{ github.repository }}
@@ -79,7 +79,7 @@ runs:
 
     - name: Validate release identity
       id: release_identity
-      uses: LibreCodeCoop/release-tool/actions/release-identity@51355769089a6796c23d6c966108afbdaf858c32 # v0.12.0
+      uses: LibreCodeCoop/release-tool/actions/release-identity@63ceba979644c97b7781f3e7b4496c68d0ebddb3 # v0.12.1
       with:
         tag: ${{ inputs.release-tag }}
         working-directory: ${{ inputs.app-name }}
@@ -87,7 +87,7 @@ runs:
 
     - name: Inspect application build metadata
       id: build_metadata
-      uses: LibreCodeCoop/release-tool/actions/build-inspect@51355769089a6796c23d6c966108afbdaf858c32 # v0.12.0
+      uses: LibreCodeCoop/release-tool/actions/build-inspect@63ceba979644c97b7781f3e7b4496c68d0ebddb3 # v0.12.1
       with:
         root: ${{ inputs.app-name }}
 
@@ -256,7 +256,7 @@ runs:
         tar -zcvf "${APP_NAME}.tar.gz" "${APP_NAME}"
 
     - name: Validate release artifact
-      uses: LibreCodeCoop/release-tool/actions/artifact-validate@51355769089a6796c23d6c966108afbdaf858c32 # v0.12.0
+      uses: LibreCodeCoop/release-tool/actions/artifact-validate@63ceba979644c97b7781f3e7b4496c68d0ebddb3 # v0.12.1
       with:
         artifact: ${{ inputs.app-name }}/build/artifacts/${{ inputs.app-name }}.tar.gz
         app-name: ${{ inputs.app-name }}
@@ -285,7 +285,7 @@ runs:
         app_private_key: ${{ inputs.app-private-key }}
 
     - name: Verify App Store publication
-      uses: LibreCodeCoop/release-tool/actions/appstore-publication-wait@51355769089a6796c23d6c966108afbdaf858c32 # v0.12.0
+      uses: LibreCodeCoop/release-tool/actions/appstore-publication-wait@63ceba979644c97b7781f3e7b4496c68d0ebddb3 # v0.12.1
       with:
         app-name: ${{ inputs.app-name }}
         version: ${{ steps.release_identity.outputs.version }}

@@ -18,7 +18,11 @@ updates:
           - patch
 
   - package-ecosystem: github-actions
-    directory: /workflow-templates
+    # Composite actions share pins (e.g. release-tool) with the templates, so
+    # they are bumped in the same grouped pull request.
+    directories:
+      - /workflow-templates
+      - /actions/*
     schedule:
       interval: weekly
     cooldown:
