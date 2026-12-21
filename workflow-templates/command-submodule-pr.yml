@@ -8,14 +8,16 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read
-  issues: write
-  checks: read
-  statuses: read
 
 jobs:
   init:
     runs-on: ubuntu-latest
+
+    # Reactions and comments on pull request conversations need both scopes.
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
 
     # A consumer patch or repository variable configures the command.
     if: github.event.issue.pull_request != '' && vars.SUBMODULE_PR_COMMAND != '' && github.event.comment.body == vars.SUBMODULE_PR_COMMAND
@@ -94,6 +96,13 @@ jobs:
   process:
     runs-on: ubuntu-latest
     needs: init
+
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      checks: read
+      statuses: read
 
     env:
       TARGET_REPOSITORY: ${{ vars.SUBMODULE_TARGET_REPOSITORY }}
@@ -336,9 +345,25 @@ jobs:
           set -euo pipefail
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -f body="- Parent PR: $TARGET_URL"
 
-      - name: Warn if source feedback is unavailable
+      - name: Report linked PR on source with workflow token
         if: steps.source-feedback-token.outputs.token == ''
-        run: echo "::warning::Source feedback token unavailable; the verified destination pull request was created."
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_URL: ${{ steps.target-pr.outputs.pull-request-url }}
+        run: |
+          set -euo pipefail
+          echo "::notice::Source feedback token unavailable; reporting with the workflow token."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -f body="- Parent PR: $TARGET_URL"
+
+      - name: Add reaction on success
+        uses: peter-evans/create-or-update-comment@e8674b075228eee787fea43ef493e45ece1004c9 # v5.0.0
+        with:
+          token: ${{ github.token }}
+          repository: ${{ github.event.repository.full_name }}
+          comment-id: ${{ github.event.comment.id }}
+          reactions: rocket
 
       - name: Add reaction on failure
         uses: peter-evans/create-or-update-comment@e8674b075228eee787fea43ef493e45ece1004c9 # v5.0.0

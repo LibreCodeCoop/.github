@@ -130,6 +130,14 @@ repository-hosted PR branches and a scoped publishing credential. No force
 push is performed. Publishing credentials are not available to dependency
 analysis or staging steps.
 
+Both commands give feedback on the command comment: 👍 when they start, 🚀 when
+they finish and 👎 when they fail. The creation command also comments the
+`- Parent PR:` link on the source PR. It uses the scoped GitHub App token when
+the installation grants **Issues: write**, and otherwise falls back to the
+workflow token. Reacting to or commenting on a pull request conversation with
+the workflow token needs both `issues: write` and `pull-requests: write`, so the
+jobs that give feedback request them at job level.
+
 ## Publishing templates
 
 `LibreCodeCoop/.github` is the source of truth for LibreCode-managed workflow templates and the distribution catalog consumed by repository updaters. Templates derived from external upstream sources are refreshed through the pinned upstream/patch pipeline rather than edited as independent downstream implementations.
