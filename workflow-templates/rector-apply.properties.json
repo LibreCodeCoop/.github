@@ -1,0 +1,12 @@
+{
+  "name": "Apply Rector changes",
+  "description": "Open a weekly reviewable PR with the changes Rector would make, without automatic approval or merge.",
+  "iconName": "octicon tools",
+  "categories": [
+    "PHP"
+  ],
+  "filePatterns": [
+    "^composer.json$",
+    "^rector.php$"
+  ]
+}

@@ -1,0 +1,54 @@
+# SPDX-FileCopyrightText: 2026 LibreCode coop and contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+--- upstream/vendor/nextcloud/rector-apply.yml
++++ workflow-templates/rector-apply.yml
+@@ -1,6 +1,6 @@
+ # This workflow is provided via the organization template repository
+ #
+-# https://github.com/nextcloud/.github
++# https://github.com/LibreCodeCoop/.github
+ # https://docs.github.com/en/actions/learn-github-actions/sharing-workflows-with-your-organization
+ #
+ # SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+@@ -19,7 +19,7 @@
+ 
+ jobs:
+   build:
+-    runs-on: ${{ fromJSON(vars.RUNS_ON_UBUNTU_LATEST || '"ubuntu-latest"') }}
++    runs-on: ubuntu-latest
+ 
+     name: rector-apply
+ 
+@@ -51,16 +51,24 @@
+       - name: Rector
+         run: composer run rector
+ 
++      - name: Create GitHub App token for rector PR
++        id: app-token
++        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
++        with:
++          client-id: ${{ vars.WORKFLOW_SYNC_APP_CLIENT_ID }}
++          private-key: ${{ secrets.WORKFLOW_SYNC_APP_PRIVATE_KEY }}
++          owner: ${{ github.repository_owner }}
++          repositories: ${{ github.event.repository.name }}
++          permission-contents: write
++          permission-pull-requests: write
++
+       - name: Create Pull Request
+         uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
+         with:
+-          token: ${{ secrets.COMMAND_BOT_PAT }}
+-          commit-message: 'refactor: Apply rector changes'
++          token: ${{ steps.app-token.outputs.token }}
++          commit-message: 'refactor: apply rector changes'
+           committer: GitHub <noreply@github.com>
+-          author: nextcloud-command <nextcloud-command@users.noreply.github.com>
++          author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+           signoff: true
+           branch: automated/noid/rector-changes
+-          title: 'Apply rector changes'
+-          labels: |
+-            technical debt
+-            3. to review
++          title: 'refactor: apply rector changes'
