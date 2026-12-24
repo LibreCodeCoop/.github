@@ -117,6 +117,17 @@ has changes to apply. It only reads the pull request code and needs no secrets,
 so it also works for forks. Enroll it after the first `rector-apply.yml` pull
 request is merged; before that, every pull request would fail.
 
+## Freeing runners
+
+`cancel-closed-pr-runs.yml` is LibreCode-owned. On every push to `main`,
+`master` or a stable branch, which includes every merge, it cancels the active
+`pull_request` runs that no longer belong to an open pull request. The job needs
+a runner itself, so it does not act before one is free. It can also be started
+by hand.
+
+The Node tests and TypeScript templates also run on pushes. Their patches group
+those runs by branch, so a new push cancels the previous run of that branch.
+
 ## Commands
 
 Synchronize declared immutable sources:

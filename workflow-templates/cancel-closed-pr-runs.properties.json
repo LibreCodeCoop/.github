@@ -1,0 +1,8 @@
+{
+  "name": "Cancel runs of closed pull requests",
+  "description": "Free runners by cancelling the active workflow runs of pull requests that were merged or closed.",
+  "iconName": "octicon stop",
+  "categories": [
+    "Continuous integration"
+  ]
+}
