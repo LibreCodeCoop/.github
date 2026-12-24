@@ -119,15 +119,14 @@ request is merged; before that, every pull request would fail.
 
 ## Freeing runners
 
-`cancel-closed-pr-runs.yml` is LibreCode-owned. On every push to the default or
-a stable branch, which includes every merge, it cancels the active
+`cancel-closed-pr-runs.yml` is LibreCode-owned. On every push to `main`,
+`master` or a stable branch, which includes every merge, it cancels the active
 `pull_request` runs that no longer belong to an open pull request. The job needs
 a runner itself, so it does not act before one is free. It can also be started
 by hand.
 
 The Node tests and TypeScript templates also run on pushes. Their patches group
-those runs by branch, so a new push cancels the previous run of that branch and
-only the latest commit is guaranteed to be tested.
+those runs by branch, so a new push cancels the previous run of that branch.
 
 ## Commands
 
