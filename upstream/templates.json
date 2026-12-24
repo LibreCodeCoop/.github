@@ -170,6 +170,14 @@
         "patches/nextcloud/command-submodule-feedback.yml.patch"
       ],
       "destination": "workflow-templates/command-submodule-pr.yml"
+    },
+    {
+      "name": "nextcloud-rector-apply",
+      "source": "upstream/vendor/nextcloud/rector-apply.yml",
+      "patches": [
+        "patches/nextcloud/rector-apply.yml.patch"
+      ],
+      "destination": "workflow-templates/rector-apply.yml"
     }
   ],
   "runner_aliases": {

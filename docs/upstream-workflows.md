@@ -95,6 +95,22 @@ After the organization catalog PR is merged, a synchronization PR can record
 the catalog revision in `.github/actions-lock.txt`. Verify that the next
 synchronization is unchanged. No merge or publication is automatic.
 
+## Rector workflow
+
+The `rector-apply.yml` catalog template is derived from a pinned Nextcloud source
+using `patches/nextcloud/rector-apply.yml.patch`. Once a week, or on demand, it
+runs `composer run rector` on the default branch and opens or updates one pull
+request with the result. It does not check pull requests and never approves or
+merges its own.
+
+The patch replaces the Nextcloud bot PAT with the same short-lived GitHub App
+token used by the npm audit workflow, uses a conventional PR title and leaves
+labels to consumers.
+
+Consumers need a Composer script named `rector` that applies the changes,
+including any code-style fix. Submodules and labels belong in a consumer
+`.github/workflows/rector-apply.yml.patch`.
+
 ## Commands
 
 Synchronize declared immutable sources:
