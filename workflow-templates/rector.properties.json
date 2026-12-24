@@ -1,0 +1,12 @@
+{
+  "name": "Rector check",
+  "description": "Fail a pull request when Rector still has changes to apply, using the minimum supported PHP version.",
+  "iconName": "octicon check-circle",
+  "categories": [
+    "PHP"
+  ],
+  "filePatterns": [
+    "^composer.json$",
+    "^rector.php$"
+  ]
+}
