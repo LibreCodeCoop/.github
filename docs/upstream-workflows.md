@@ -95,7 +95,7 @@ After the organization catalog PR is merged, a synchronization PR can record
 the catalog revision in `.github/actions-lock.txt`. Verify that the next
 synchronization is unchanged. No merge or publication is automatic.
 
-## Rector workflow
+## Rector workflows
 
 The `rector-apply.yml` catalog template is derived from a pinned Nextcloud source
 using `patches/nextcloud/rector-apply.yml.patch`. Once a week, or on demand, it
@@ -110,6 +110,12 @@ labels to consumers.
 Consumers need a Composer script named `rector` that applies the changes,
 including any code-style fix. Submodules and labels belong in a consumer
 `.github/workflows/rector-apply.yml.patch`.
+
+`rector.yml` is LibreCode-owned and complements it: it runs
+`composer run rector:check` on every pull request and fails when Rector still
+has changes to apply. It only reads the pull request code and needs no secrets,
+so it also works for forks. Enroll it after the first `rector-apply.yml` pull
+request is merged; before that, every pull request would fail.
 
 ## Commands
 
