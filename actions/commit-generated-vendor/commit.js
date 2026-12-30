@@ -18,7 +18,7 @@ function retryDelay(error, attempt) {
     (headers['retry-after'] || /secondary rate limit/i.test(error.message || '')))
   if (!limited || attempt >= MAX_ATTEMPTS) return null
   const seconds = Number(headers['retry-after'])
-  return (Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 300) : 60) * 1000
+  return (Number.isFinite(seconds) && seconds > 0 ? seconds : 60) * 1000
 }
 
 async function withRetry(request, {core, sleep}) {

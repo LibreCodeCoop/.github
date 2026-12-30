@@ -193,10 +193,10 @@ test('waits as long as GitHub asks after a secondary rate limit', async () => {
   const f = fixture()
   const waits = []
   const attempts = limitedTree(f, 2, Object.assign(new Error('secondary rate limit'),
-    {status: 403, response: {headers: {'retry-after': '7'}}}))
+    {status: 403, response: {headers: {'retry-after': '600'}}}))
   try {
     await commitGeneratedVendor({...f, sleep: async delay => { waits.push(delay) }})
-    assert.deepEqual(waits, [7000, 7000])
+    assert.deepEqual(waits, [600000, 600000])
     assert.equal(attempts(), 3)
     assert.equal(f.outputs.changed, 'true')
   } finally {f.clean()}
