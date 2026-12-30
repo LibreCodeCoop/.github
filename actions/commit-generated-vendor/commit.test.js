@@ -51,15 +51,15 @@ test('creates verified, DCO-compliant, fast-forward-only vendor commit', async (
   const f = fixture()
   try {
     await commitGeneratedVendor(f)
-    const blob = f.calls.find(c => c.name === 'git.createBlob')
-    assert.equal(blob.params.encoding, 'base64')
-    assert.equal(Buffer.from(blob.params.content, 'base64').toString(), '<?php echo 1;')
+    assert.equal(f.calls.some(c => c.name === 'git.createBlob'), false)
     const tree = f.calls.find(c => c.name === 'git.createTree').params
     assert.deepEqual(tree.tree, [{path: 'composer/Example.php', mode: '100644',
-      type: 'blob', sha: sha('c')}])
+      type: 'blob', content: '<?php echo 1;'}])
+    assert.equal(tree.base_tree, sha('b'))
     const signed = f.calls.find(c => c.name === 'git.createCommit').params
     assert.equal('author' in signed, false)
     assert.equal('committer' in signed, false)
+    assert.equal(signed.tree, sha('d'))
     assert.deepEqual(signed.parents, [sha('a')])
     assert.match(signed.message, /Signed-off-by: workflow-bot\[bot\]/)
     const pushed = f.calls.find(c => c.name === 'git.updateRef').params
@@ -142,4 +142,77 @@ test('unsigned vendor commit reports its GitHub verification reason', async () =
     await assert.rejects(commitGeneratedVendor(f), /reason: unsigned/)
     assert.equal(f.calls.some(c => c.name === 'git.updateRef'), false)
   } finally {f.clean()}
+})
+
+test('uploads content that is not valid UTF-8 as a base64 blob', async () => {
+  const f = fixture(['composer/font.ttf'])
+  const bytes = Buffer.from([0x00, 0xff, 0xfe, 0x80])
+  fs.writeFileSync(path.join(f.root, 'composer/font.ttf'), bytes)
+  try {
+    await commitGeneratedVendor(f)
+    const blob = f.calls.find(c => c.name === 'git.createBlob').params
+    assert.equal(blob.encoding, 'base64')
+    assert.deepEqual(Buffer.from(blob.content, 'base64'), bytes)
+    assert.deepEqual(f.calls.find(c => c.name === 'git.createTree').params.tree,
+      [{path: 'composer/font.ttf', mode: '100644', type: 'blob', sha: sha('c')}])
+  } finally {f.clean()}
+})
+
+test('splits large changes into chained trees and keeps deletions', async () => {
+  const names = ['composer/A.php', 'composer/B.php', 'composer/Gone.php']
+  const f = fixture(names)
+  for (const name of names.slice(0, 2)) {
+    fs.writeFileSync(path.join(f.root, name), 'x'.repeat(3 * 1024 * 1024))
+  }
+  const shas = [sha('1'), sha('2')]
+  const trees = []
+  f.github.rest.git.createTree = async params => {
+    trees.push(params)
+    return {data: {sha: shas[trees.length - 1]}}
+  }
+  try {
+    await commitGeneratedVendor(f)
+    assert.deepEqual(trees.map(t => t.base_tree), [sha('b'), sha('1')])
+    assert.deepEqual(trees.map(t => t.tree.map(e => e.path)), [[names[0]], [names[1], names[2]]])
+    assert.equal(trees[1].tree[1].sha, null)
+    assert.equal(f.calls.find(c => c.name === 'git.createCommit').params.tree, sha('2'))
+  } finally {f.clean()}
+})
+
+function limitedTree(f, failures, error) {
+  let attempts = 0
+  f.github.rest.git.createTree = async () => {
+    attempts += 1
+    if (attempts <= failures) throw error
+    return {data: {sha: sha('d')}}
+  }
+  return () => attempts
+}
+
+test('waits as long as GitHub asks after a secondary rate limit', async () => {
+  const f = fixture()
+  const waits = []
+  const attempts = limitedTree(f, 2, Object.assign(new Error('secondary rate limit'),
+    {status: 403, response: {headers: {'retry-after': '600'}}}))
+  try {
+    await commitGeneratedVendor({...f, sleep: async delay => { waits.push(delay) }})
+    assert.deepEqual(waits, [600000, 600000])
+    assert.equal(attempts(), 3)
+    assert.equal(f.outputs.changed, 'true')
+  } finally {f.clean()}
+})
+
+test('stops after the last attempt and does not retry a denied request', async () => {
+  for (const [error, expected] of [
+    [Object.assign(new Error('secondary rate limit'), {status: 403}), 5],
+    [Object.assign(new Error('Resource not accessible by integration'), {status: 403}), 1],
+  ]) {
+    const f = fixture()
+    const attempts = limitedTree(f, Infinity, error)
+    try {
+      await assert.rejects(commitGeneratedVendor({...f, sleep: async () => {}}), error)
+      assert.equal(attempts(), expected)
+      assert.equal(f.calls.some(c => c.name === 'git.updateRef'), false)
+    } finally {f.clean()}
+  }
 })

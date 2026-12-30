@@ -8,6 +8,31 @@ const path = require('node:path')
 const {execFileSync} = require('node:child_process')
 
 const SHA = /^[0-9a-f]{40}$/
+const TREE_BATCH_BYTES = 5 * 1024 * 1024
+const MAX_ATTEMPTS = 5
+
+// GitHub limits how fast an App creates content and says when to try again.
+function retryDelay(error, attempt) {
+  const headers = error.response?.headers || {}
+  const limited = error.status === 429 || (error.status === 403 &&
+    (headers['retry-after'] || /secondary rate limit/i.test(error.message || '')))
+  if (!limited || attempt >= MAX_ATTEMPTS) return null
+  const seconds = Number(headers['retry-after'])
+  return (Number.isFinite(seconds) && seconds > 0 ? seconds : 60) * 1000
+}
+
+async function withRetry(request, {core, sleep}) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await request()
+    } catch (error) {
+      const delay = retryDelay(error, attempt)
+      if (delay === null) throw error
+      core.info?.('GitHub asked to slow down; retrying in ' + delay / 1000 + ' seconds')
+      await sleep(delay)
+    }
+  }
+}
 
 function changedPaths(root) {
   const git = args => execFileSync('git', args, {cwd: root, encoding: 'utf8'})
@@ -34,7 +59,9 @@ function validatePaths(paths) {
 async function commitGeneratedVendor({
   github, context, core, env, root = process.cwd(),
   changed = changedPaths, fsApi = fs,
+  sleep = delay => new Promise(resolve => setTimeout(resolve, delay)),
 }) {
+  const retry = request => withRetry(request, {core, sleep})
   const owner = context.repo.owner
   const repo = context.repo.repo
   const expected = env.SOURCE_HEAD
@@ -67,7 +94,19 @@ async function commitGeneratedVendor({
   const {data: base} = await github.rest.git.getCommit({
     owner, repo, commit_sha: expected,
   })
-  const tree = []
+  // Text goes inline in the tree, so hundreds of files need only a few requests.
+  let treeSha = base.tree.sha
+  let tree = []
+  let treeBytes = 0
+  const flush = async () => {
+    if (tree.length === 0) return
+    const {data} = await retry(() => github.rest.git.createTree({
+      owner, repo, base_tree: treeSha, tree,
+    }))
+    treeSha = data.sha
+    tree = []
+    treeBytes = 0
+  }
   for (const filename of filenames) {
     const absolute = path.join(root, filename)
     let stat
@@ -88,18 +127,23 @@ async function commitGeneratedVendor({
     if (content.length > 40 * 1024 * 1024) {
       throw new Error('Generated vendor file exceeds GitHub blob limit')
     }
-    const {data: blob} = await github.rest.git.createBlob({
+    const text = content.toString('utf8')
+    if (content.length <= TREE_BATCH_BYTES && Buffer.from(text, 'utf8').equals(content)) {
+      if (treeBytes + content.length > TREE_BATCH_BYTES) await flush()
+      tree.push({path: filename, mode, type: 'blob', content: text})
+      treeBytes += content.length
+      continue
+    }
+    const {data: blob} = await retry(() => github.rest.git.createBlob({
       owner, repo, content: content.toString('base64'), encoding: 'base64',
-    })
+    }))
     tree.push({path: filename, mode, type: 'blob', sha: blob.sha})
   }
-  const {data: updatedTree} = await github.rest.git.createTree({
-    owner, repo, base_tree: base.tree.sha, tree,
-  })
+  await flush()
   const message = 'chore(autoloader): Regenerate scoped dependencies\n\n' +
     'Signed-off-by: ' + name + ' <' + email + '>'
   const {data: commit} = await github.rest.git.createCommit({
-    owner, repo, tree: updatedTree.sha, parents: [expected], message,
+    owner, repo, tree: treeSha, parents: [expected], message,
   })
   // A GitHub App token may produce a platform committer distinct from the bot
   // author. Require a verified signature and an author matching the DCO trailer.
