@@ -22,7 +22,7 @@ jobs:
           require: write
 
       - name: Add reaction on start
-        uses: peter-evans/create-or-update-comment@e8674b075228eee787fea43ef493e45ece1004c9 # v5.0.0
+        uses: peter-evans/create-or-update-comment@ee1792e7f5fa94c6de14b15cce9615664734c35d # v5.0.1
         with:
           token: ${{ github.token }}
           repository: ${{ github.event.repository.full_name }}
@@ -65,7 +65,7 @@ jobs:
           signer-email: ${{ steps.signer.outputs.email }}
 
       - name: Add reaction on success
-        uses: peter-evans/create-or-update-comment@e8674b075228eee787fea43ef493e45ece1004c9 # v5.0.0
+        uses: peter-evans/create-or-update-comment@ee1792e7f5fa94c6de14b15cce9615664734c35d # v5.0.1
         with:
           token: ${{ github.token }}
           repository: ${{ github.event.repository.full_name }}
@@ -73,7 +73,7 @@ jobs:
           reactions: rocket
 
       - name: Add reaction on failure
-        uses: peter-evans/create-or-update-comment@e8674b075228eee787fea43ef493e45ece1004c9 # v5.0.0
+        uses: peter-evans/create-or-update-comment@ee1792e7f5fa94c6de14b15cce9615664734c35d # v5.0.1
         if: failure()
         with:
           token: ${{ github.token }}
