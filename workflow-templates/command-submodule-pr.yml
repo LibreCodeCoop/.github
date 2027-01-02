@@ -36,7 +36,7 @@ jobs:
           require: write
 
       - name: Add reaction on start
-        uses: peter-evans/create-or-update-comment@e8674b075228eee787fea43ef493e45ece1004c9 # v5.0.0
+        uses: peter-evans/create-or-update-comment@ee1792e7f5fa94c6de14b15cce9615664734c35d # v5.0.1
         with:
           token: ${{ github.token }}
           repository: ${{ github.event.repository.full_name }}
@@ -85,7 +85,7 @@ jobs:
             core.setOutput('source_merged', String(merged));
 
       - name: Add reaction on failure
-        uses: peter-evans/create-or-update-comment@e8674b075228eee787fea43ef493e45ece1004c9 # v5.0.0
+        uses: peter-evans/create-or-update-comment@ee1792e7f5fa94c6de14b15cce9615664734c35d # v5.0.1
         if: failure()
         with:
           token: ${{ github.token }}
@@ -291,7 +291,7 @@ jobs:
 
       - name: Create signed target pull request
         id: target-pr
-        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
+        uses: peter-evans/create-pull-request@e5b5aa8e18f676760a46ca8f5678522165749f77 # v8.1.5
         with:
           token: ${{ steps.target-app-token.outputs.token }}
           author: ${{ steps.signing-bot.outputs.name }} <${{ steps.signing-bot.outputs.email }}>
@@ -358,7 +358,7 @@ jobs:
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -f body="- Parent PR: $TARGET_URL"
 
       - name: Add reaction on success
-        uses: peter-evans/create-or-update-comment@e8674b075228eee787fea43ef493e45ece1004c9 # v5.0.0
+        uses: peter-evans/create-or-update-comment@ee1792e7f5fa94c6de14b15cce9615664734c35d # v5.0.1
         with:
           token: ${{ github.token }}
           repository: ${{ github.event.repository.full_name }}
@@ -366,7 +366,7 @@ jobs:
           reactions: rocket
 
       - name: Add reaction on failure
-        uses: peter-evans/create-or-update-comment@e8674b075228eee787fea43ef493e45ece1004c9 # v5.0.0
+        uses: peter-evans/create-or-update-comment@ee1792e7f5fa94c6de14b15cce9615664734c35d # v5.0.1
         if: failure()
         with:
           token: ${{ github.token }}
